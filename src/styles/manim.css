@@ -1,0 +1,210 @@
+/*
+ * @concepts-run/manim — Interactive Manim Scene Player Styles
+ * Harmonizes with @concepts-run/kit design tokens (light/dark adaptive)
+ * while offering classic 3Blue1Brown dark stage mode.
+ */
+
+.concepts-manim-card {
+  margin: 1.75rem 0;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-subtle, #242d3d);
+  background: var(--surface-card, #141922);
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.concepts-manim-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.9rem;
+  border-bottom: 1px solid var(--border-subtle, #242d3d);
+  font-size: 0.85rem;
+}
+
+.concepts-manim-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.concepts-manim-title {
+  font-weight: 600;
+  color: var(--ink-primary, #eef1f6);
+}
+
+.concepts-manim-step-pill {
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: var(--brand-accent-soft, rgba(88, 196, 221, 0.14));
+  color: var(--brand-accent, #58c4dd);
+}
+
+.concepts-manim-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.concepts-manim-hint {
+  font-size: 0.72rem;
+  color: var(--ink-muted, #7d889b);
+}
+
+.concepts-manim-stage {
+  position: relative;
+  width: 100%;
+  background: #0d1117;
+}
+
+.concepts-manim-theme-concepts .concepts-manim-stage {
+  background: var(--surface-code, #11161f);
+}
+
+.concepts-manim-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+
+.concepts-manim-svg-3d {
+  cursor: grab;
+  touch-action: none;
+}
+
+.concepts-manim-svg-3d:active {
+  cursor: grabbing;
+}
+
+.concepts-manim-tex {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+
+.concepts-manim-tex .katex-display {
+  margin: 0;
+}
+
+.concepts-manim-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.85rem;
+  border-top: 1px solid var(--border-subtle, #242d3d);
+  background: var(--surface-subtle, #1a212d);
+}
+
+.concepts-manim-icon-btn,
+.concepts-manim-speed-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.85rem;
+  min-width: 1.85rem;
+  padding: 0 0.4rem;
+  border-radius: 0.4rem;
+  border: 1px solid var(--border-subtle, #242d3d);
+  background: var(--surface-card, #141922);
+  color: var(--ink-primary, #eef1f6);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.concepts-manim-icon-btn:hover,
+.concepts-manim-speed-btn:hover {
+  border-color: var(--brand-accent, #58c4dd);
+  color: var(--brand-accent, #58c4dd);
+}
+
+.concepts-manim-scrubber-wrap {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  margin: 0 0.25rem;
+}
+
+.concepts-manim-scrubber {
+  width: 100%;
+  accent-color: var(--brand-accent, #58c4dd);
+  cursor: pointer;
+}
+
+.concepts-manim-markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.concepts-manim-marker {
+  position: absolute;
+  top: 50%;
+  width: 2px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  background: var(--ink-muted, #7d889b);
+  opacity: 0.65;
+  border-radius: 1px;
+}
+
+.concepts-manim-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  color: var(--ink-secondary, #9aa4b5);
+  min-width: 5.5rem;
+  text-align: right;
+}
+
+.concepts-manim-params {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.75rem;
+  padding: 0.7rem 0.9rem;
+  border-top: 1px solid var(--border-subtle, #242d3d);
+  background: var(--surface-card, #141922);
+}
+
+.concepts-manim-param {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+  color: var(--ink-secondary, #9aa4b5);
+}
+
+.concepts-manim-param-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.concepts-manim-param-label strong {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-primary, #eef1f6);
+}
+
+.concepts-manim-param input[type="range"] {
+  width: 100%;
+  accent-color: var(--brand-accent, #58c4dd);
+  cursor: pointer;
+}
+
+.concepts-manim-caption {
+  padding: 0.55rem 0.9rem;
+  border-top: 1px solid var(--border-subtle, #242d3d);
+  font-size: 0.8rem;
+  color: var(--ink-secondary, #9aa4b5);
+}
