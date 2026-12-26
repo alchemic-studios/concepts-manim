@@ -18,6 +18,7 @@ export function MathBlock({
   return (
     <figure className="my-6 max-w-full overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-4 text-[var(--ink-primary)]">
       <div
+        suppressHydrationWarning
         className="overflow-x-auto overflow-y-hidden text-center text-base [&_.katex-display]:my-1 [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden"
         dangerouslySetInnerHTML={{ __html: html }}
       />

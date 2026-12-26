@@ -396,15 +396,15 @@ function renderItem(item: Renderable, index: number): React.ReactNode {
     return (
       <text
         key={key}
-        x={item.x}
-        y={item.y}
+        x={Number(item.x.toFixed(2))}
+        y={Number(item.y.toFixed(2))}
         fill={item.color}
-        fontSize={item.fontSize}
+        fontSize={Number(item.fontSize.toFixed(2))}
         fontFamily={item.fontFamily}
         fontWeight={item.fontWeight}
         textAnchor={item.textAnchor}
         dominantBaseline="central"
-        opacity={item.opacity}
+        opacity={Number(item.opacity.toFixed(3))}
       >
         {item.text}
       </text>
@@ -416,18 +416,19 @@ function renderItem(item: Renderable, index: number): React.ReactNode {
   return (
     <foreignObject
       key={key}
-      x={item.x - boxW / 2}
-      y={item.y - boxH / 2}
+      x={Number((item.x - boxW / 2).toFixed(2))}
+      y={Number((item.y - boxH / 2).toFixed(2))}
       width={boxW}
       height={boxH}
       style={{ overflow: "visible", pointerEvents: "none" }}
     >
       <div
+        suppressHydrationWarning
         className="concepts-manim-tex"
         style={{
           color: item.color,
-          opacity: item.opacity,
-          transform: `scale(${item.scale})`,
+          opacity: Number(item.opacity.toFixed(3)),
+          transform: `scale(${Number(item.scale.toFixed(4))})`,
         }}
         dangerouslySetInnerHTML={{ __html: item.html }}
       />

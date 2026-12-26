@@ -195,7 +195,7 @@ export class Scene {
   }
 
   getTotalDuration(): number {
-    return Math.max(0.01, this.currentTime);
+    return Math.max(0.01, Math.round(this.currentTime * 100) / 100);
   }
 
   getSteps(): StepMarker[] {
