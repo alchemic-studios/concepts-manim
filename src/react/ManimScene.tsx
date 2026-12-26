@@ -381,14 +381,14 @@ function renderItem(item: Renderable, index: number): React.ReactNode {
         key={key}
         d={item.d}
         stroke={item.stroke}
-        strokeWidth={item.strokeWidth}
-        strokeOpacity={item.strokeOpacity}
+        strokeWidth={Number(item.strokeWidth.toFixed(3))}
+        strokeOpacity={Number(item.strokeOpacity.toFixed(4))}
         fill={item.fill}
-        fillOpacity={item.fillOpacity}
+        fillOpacity={Number(item.fillOpacity.toFixed(4))}
         strokeDasharray={item.strokeDasharray}
         strokeLinecap="round"
         strokeLinejoin="round"
-        opacity={item.opacity}
+        opacity={Number(item.opacity.toFixed(4))}
       />
     );
   }
