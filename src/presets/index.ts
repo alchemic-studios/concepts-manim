@@ -429,15 +429,12 @@ export const scaledDotProductPreset: ManimPresetDefinition = {
   id: "scaled-dot-product",
   title: "Why Divide by √d_k? Softmax Saturation",
   caption:
-    "At d_k = 64, unscaled dot products push softmax into a single saturated spike (vanishing gradients) — dividing by √64 = 8 restores healthy gradient flow.",
+    "Click between Stage 2 (Unscaled) and Stage 3 (Scaled by 1/√d_k), and drag Head Dim (d_k) to see unscaled logits blow up while scaled weights stay balanced.",
   params: [
     { key: "dk", label: "Head Dim (d_k)", min: 4, max: 512, step: 12, defaultValue: 64 },
-    { key: "scaled", label: "1/√d_k Scaling (0=Off, 1=On)", min: 0, max: 1, step: 1, defaultValue: 1 },
   ],
   build: (p) => {
     const dk = Math.max(1, p.dk ?? 64);
-    const hasExplicitScaledParam = p.scaled !== undefined;
-    const finalScaled = (p.scaled ?? 1) >= 0.5;
     const scene = new Scene();
 
     const cosines = [0.82, 0.55, 0.18, -0.25];
@@ -454,20 +451,17 @@ export const scaledDotProductPreset: ManimPresetDefinition = {
     };
 
     const unscaledData = computeSoftmax(false);
-    const targetData = computeSoftmax(finalScaled);
+    const scaledData = computeSoftmax(true);
 
     const unscaledEq = new MathTex(
       `\\text{Unscaled } (d_k=${dk}): \\; q \\cdot k_j \\;\\longrightarrow\\; \\text{saturated softmax}`,
       { position: [0, 3.1, 0], scale: 0.78, color: ORANGE },
     );
     const scaledEq = new MathTex(
-      finalScaled
-        ? `\\text{Scaled } (d_k=${dk}): \\; \\frac{q \\cdot k_j}{\\sqrt{${dk}}} \\;\\longrightarrow\\; \\text{healthy softmax}`
-        : `\\text{Unscaled } (d_k=${dk}): \\; q \\cdot k_j \\;\\longrightarrow\\; \\text{saturated softmax}`,
-      { position: [0, 3.1, 0], scale: 0.78, color: finalScaled ? TEAL : ORANGE },
+      `\\text{Scaled } (d_k=${dk}): \\; \\frac{q \\cdot k_j}{\\sqrt{${dk}}} \\;\\longrightarrow\\; \\text{healthy softmax}`,
+      { position: [0, 3.1, 0], scale: 0.78, color: TEAL },
     );
 
-    // Left: Query vs Key vector fan
     const origin: Vec3 = [-4.1, -0.6, 0];
     const circle = new Circle({
       center: origin,
@@ -543,11 +537,8 @@ export const scaledDotProductPreset: ManimPresetDefinition = {
       return { bars, keyTexts, pctTexts };
     };
 
-    const startChart = buildBars(
-      hasExplicitScaledParam && !finalScaled ? targetData : unscaledData,
-      false,
-    );
-    const endChart = buildBars(targetData, finalScaled);
+    const startChart = buildBars(unscaledData, false);
+    const endChart = buildBars(scaledData, true);
 
     const baseLine = new Line(
       [chartLeft + 1.3, -2.3, 0],
@@ -555,20 +546,20 @@ export const scaledDotProductPreset: ManimPresetDefinition = {
       { color: GREY_C, strokeWidth: 1.5 },
     );
 
-    scene.step("Query & Candidate Keys");
+    scene.step("Query & Keys");
     scene.play(
-      new FadeIn(unscaledEq, { runTime: 0.5 }),
-      new Create(circle, { runTime: 0.5 }),
-      new Create(qArrow, { runTime: 0.6 }),
-      new FadeIn(qLabel, { runTime: 0.5 }),
+      new Create(circle, { runTime: 0.45 }),
+      new Create(qArrow, { runTime: 0.55 }),
+      new FadeIn(qLabel, { runTime: 0.45 }),
       new LaggedStart(
-        kArrows.map((a) => new Create(a, { runTime: 0.45 })),
+        kArrows.map((a) => new Create(a, { runTime: 0.4 })),
         { lagRatio: 0.1 },
       ),
     );
 
-    scene.step("Unscaled QK^T Saturates Softmax");
+    scene.step("Unscaled (q · k)");
     scene.play(
+      new FadeIn(unscaledEq, { runTime: 0.4 }),
       new Create(baseLine, { runTime: 0.35 }),
       new LaggedStart(
         startChart.bars.map((b) => new GrowFromCenter(b, { runTime: 0.55 })),
@@ -576,26 +567,22 @@ export const scaledDotProductPreset: ManimPresetDefinition = {
       ),
       new LaggedStart(
         [...startChart.keyTexts, ...startChart.pctTexts].map((t) =>
-          new FadeIn(t, { runTime: 0.4 }),
+          new FadeIn(t, { runTime: 0.35 }),
         ),
         { lagRatio: 0.04 },
       ),
     );
-    scene.wait(0.65);
 
-    if (finalScaled) {
-      scene.step("Divide by √d_k → Healthy Weights");
-      scene.play(
-        new Transform(unscaledEq, scaledEq, { runTime: 1.1 }),
-        ...startChart.bars.map(
-          (b, idx) => new Transform(b, endChart.bars[idx], { runTime: 1.1 }),
-        ),
-        ...startChart.pctTexts.map(
-          (t, idx) => new Transform(t, endChart.pctTexts[idx], { runTime: 1.1 }),
-        ),
-      );
-    }
-    scene.wait(0.3);
+    scene.step("Scaled (÷ √d_k)");
+    scene.play(
+      new Transform(unscaledEq, scaledEq, { runTime: 0.9 }),
+      ...startChart.bars.map(
+        (b, idx) => new Transform(b, endChart.bars[idx], { runTime: 0.9 }),
+      ),
+      ...startChart.pctTexts.map(
+        (t, idx) => new Transform(t, endChart.pctTexts[idx], { runTime: 0.9 }),
+      ),
+    );
     return scene;
   },
 };
@@ -604,9 +591,9 @@ export const selfAttentionPreset: ManimPresetDefinition = {
   id: "self-attention",
   title: "Token-by-Token Self-Attention Matrix",
   caption:
-    'Each row sums to 1.0 after softmax — watch focus step from verb arguments ("grasped") to pronoun coreference ("it" → "cup").',
+    "Step through the stages or tweak Active Query Row and Temperature (τ) to inspect how each word distributes its attention budget.",
   params: [
-    { key: "queryRow", label: "Active Query Row", min: 0, max: 4, step: 1, defaultValue: 4 },
+    { key: "queryRow", label: "Active Query Row (0–4)", min: 0, max: 4, step: 1, defaultValue: 4 },
     { key: "temp", label: "Temperature (τ)", min: 0.3, max: 2.5, step: 0.1, defaultValue: 0.8 },
   ],
   build: (p) => {
@@ -631,6 +618,9 @@ export const selfAttentionPreset: ManimPresetDefinition = {
       `\\text{Attention}(Q,K,V) = \\text{softmax}\\!\\left(\\frac{QK^T}{\\sqrt{d_k}}\\right)V`,
       { position: [0, 3.05, 0], scale: 0.85, color: WHITE },
     );
+    const heatmapBase = new AttentionHeatmap(tokens, weights, {
+      cellSize: 0.82,
+    }).shift([0.4, -0.45, 0]);
     const heatmapVerb = new AttentionHeatmap(tokens, weights, {
       cellSize: 0.82,
       highlightRow: 1,
@@ -645,25 +635,27 @@ export const selfAttentionPreset: ManimPresetDefinition = {
       if (weights[queryRow][c] > weights[queryRow][bestCol]) bestCol = c;
     }
 
-    scene.step("Scaled Dot-Product Grid");
+    scene.step("Attention Grid");
     scene.play(
-      new FadeIn(formula, { runTime: 0.6 }),
-      new FadeIn(heatmapVerb, { runTime: 0.9 }),
+      new FadeIn(formula, { runTime: 0.5 }),
+      new FadeIn(heatmapBase, { runTime: 0.7 }),
     );
-    scene.step('Query: "grasped" → "robot" & "cup"');
+
+    scene.step('Verb ("grasped")');
+    scene.play(new Transform(heatmapBase, heatmapVerb, { runTime: 0.5 }));
     scene.play(
-      new Indicate(heatmapVerb.cells[1][0], { color: YELLOW, runTime: 0.7 }),
-      new Indicate(heatmapVerb.cells[1][3], { color: YELLOW, runTime: 0.7 }),
+      new Indicate(heatmapBase.cells[1][0], { color: YELLOW, runTime: 0.6 }),
+      new Indicate(heatmapBase.cells[1][3], { color: YELLOW, runTime: 0.6 }),
     );
-    scene.step(`Query: "${tokens[queryRow]}" → "${tokens[bestCol]}"`);
-    scene.play(new Transform(heatmapVerb, heatmapTarget, { runTime: 0.6 }));
+
+    scene.step(`Focus ("${tokens[queryRow]}" → "${tokens[bestCol]}")`);
+    scene.play(new Transform(heatmapBase, heatmapTarget, { runTime: 0.55 }));
     scene.play(
-      new Indicate(heatmapVerb.cells[queryRow][bestCol], {
+      new Indicate(heatmapBase.cells[queryRow][bestCol], {
         color: YELLOW,
-        runTime: 0.9,
+        runTime: 0.7,
       }),
     );
-    scene.wait(0.3);
     return scene;
   },
 };

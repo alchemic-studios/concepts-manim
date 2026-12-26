@@ -44,7 +44,6 @@ describe("@concepts-run/manim core engine", () => {
     const fStart = scene.evaluateAt(0.05);
     const fMid = scene.evaluateAt(1.5);
     const fEnd = scene.evaluateAt(2.0);
-    // Scrubbing backwards should reproduce identical output
     const fStartAgain = scene.evaluateAt(0.05);
 
     expect(fStart.renderables.length).toBe(1);
@@ -55,6 +54,32 @@ describe("@concepts-run/manim core engine", () => {
       "Create Circle",
       "Morph to Square",
     ]);
+  });
+
+  it("isolates discrete stage boundaries cleanly for stages mode", () => {
+    const scene = new Scene();
+    const c1 = new Circle({ radius: 1, color: BLUE });
+    const c2 = new Square({ sideLength: 2, color: RED });
+
+    scene.step("First Stage");
+    scene.play(new Create(c1, { runTime: 1.0 }));
+    scene.step("Second Stage");
+    scene.play(new Create(c2, { runTime: 1.0 }));
+
+    const stages = scene.getStages();
+    expect(stages).toHaveLength(2);
+    expect(stages[0]).toEqual({
+      index: 0,
+      label: "First Stage",
+      startTime: 0,
+      endTime: 1,
+    });
+    // At stages[0].endTime (t = 1.0), c1 is finished and c2 has NOT been introduced yet
+    const endStage0 = scene.evaluateAt(stages[0].endTime);
+    expect(endStage0.renderables).toHaveLength(1);
+
+    const endStage1 = scene.evaluateAt(stages[1].endTime);
+    expect(endStage1.renderables).toHaveLength(2);
   });
 
   it("renders KaTeX MathTex with color-coded tokens", () => {

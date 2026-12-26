@@ -10,6 +10,13 @@ export interface StepMarker {
   time: number;
 }
 
+export interface StageRange {
+  index: number;
+  label: string;
+  startTime: number;
+  endTime: number;
+}
+
 interface TimelineAction {
   kind: "play" | "wait" | "camera";
   startTime: number;
@@ -37,7 +44,7 @@ export interface SceneFrame {
 /**
  * Deterministic Manim Scene & Timeline Engine.
  * Supports `add`, `remove`, `play`, `wait`, `step`, and `moveCamera`.
- * Records keyframe snapshots so scrubbing to any `t` in [0, totalDuration] is instant and exact.
+ * Records keyframe snapshots so evaluating any `t` in [0, totalDuration] is instant and exact.
  */
 export class Scene {
   backgroundColor: ManimColor = DEFAULT_BACKGROUND_3B1B;
@@ -47,10 +54,6 @@ export class Scene {
   private steps: StepMarker[] = [];
   private currentTime = 0;
 
-  /**
-   * Keyframes saved at the start of each action + final state,
-   * enabling O(1) random-access scrubbing.
-   */
   private initialMobjects: Mobject[] = [];
   private initialCamera: Camera;
   private finalized = false;
@@ -106,7 +109,7 @@ export class Scene {
   }
 
   /**
-   * Define a named chapter/step marker at the current timeline position.
+   * Define a named stage marker at the current timeline position.
    */
   step(label: string): this {
     this.steps.push({ label, time: this.currentTime });
@@ -200,18 +203,38 @@ export class Scene {
 
   getSteps(): StepMarker[] {
     if (this.steps.length > 0) return this.steps;
-    // Fallback: synthesize step markers from play/camera actions
     return this.actions
       .filter((a) => a.kind !== "wait")
       .map((a, idx) => ({
-        label: a.label ?? `Step ${idx + 1}`,
+        label: a.label ?? `Stage ${idx + 1}`,
         time: a.startTime,
       }));
   }
 
   /**
-   * Snapshot original mobject states before any timeline replay.
+   * Compute discrete `[startTime, endTime]` ranges for interactive stage-by-stage walkthroughs.
    */
+  getStages(): StageRange[] {
+    const rawSteps = this.getSteps();
+    const total = this.getTotalDuration();
+    if (rawSteps.length === 0) {
+      return [{ index: 0, label: "Stage 1", startTime: 0, endTime: total }];
+    }
+    return rawSteps.map((s, idx) => {
+      const nextTime =
+        idx + 1 < rawSteps.length ? rawSteps[idx + 1].time : total;
+      return {
+        index: idx,
+        label: s.label,
+        startTime: Math.round(s.time * 100) / 100,
+        endTime: Math.max(
+          Math.round(s.time * 100) / 100,
+          Math.round(nextTime * 100) / 100,
+        ),
+      };
+    });
+  }
+
   private originalStates = new Map<Mobject, Mobject>();
 
   private captureOriginalStates(): void {
@@ -278,7 +301,13 @@ export class Scene {
     const cam = this.initialCamera.clone();
 
     for (const action of this.actions) {
-      if (clampedT < action.startTime) break;
+      // Stop strictly before actions starting at a later stage boundary so stage endTimes rest cleanly
+      if (
+        clampedT < action.startTime ||
+        (clampedT === action.startTime && action.startTime > 0)
+      ) {
+        break;
+      }
 
       if (action.kind === "play" && action.animations) {
         for (const anim of action.animations) {
@@ -312,20 +341,17 @@ export class Scene {
           cam.center = lerpVec3(cam.center, target.center, alpha);
       }
 
-      // Run updaters on active mobjects
       for (const m of activeMobjects) {
         m.runUpdaters(1 / 60, clampedT);
       }
     }
 
-    // Apply interactive user camera orbit / zoom delta on top of animated camera
     if (cameraOverride) {
       if (cameraOverride.phi !== undefined) cam.phi = cameraOverride.phi;
       if (cameraOverride.theta !== undefined) cam.theta = cameraOverride.theta;
       if (cameraOverride.zoom !== undefined) cam.zoom = cameraOverride.zoom;
     }
 
-    // Collect renderables and sort by zIndex then 3D depth (painter's algorithm)
     const renderables: Renderable[] = [];
     for (const m of activeMobjects) {
       renderables.push(...m.toRenderables(cam));
@@ -338,7 +364,7 @@ export class Scene {
     const steps = this.getSteps();
     let activeStepIndex = 0;
     for (let i = 0; i < steps.length; i++) {
-      if (clampedT >= steps[i].time - 0.01) activeStepIndex = i;
+      if (clampedT > steps[i].time + 1e-4 || i === 0) activeStepIndex = i;
     }
 
     return {

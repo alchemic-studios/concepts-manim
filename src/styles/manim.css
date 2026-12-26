@@ -1,7 +1,7 @@
 @import "katex/dist/katex.min.css";
 
 /*
- * @concepts-run/manim — Interactive Manim Scene Player Styles
+ * @concepts-run/manim — Looping & Stage-Walkthrough Manim Styles
  * Harmonizes with @concepts-run/kit design tokens (light/dark adaptive)
  * while offering classic 3Blue1Brown dark stage mode.
  */
@@ -63,23 +63,6 @@
   background: #0d1117;
 }
 
-.concepts-manim-loop-track {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2px;
-  background: rgba(255, 255, 255, 0.06);
-  pointer-events: none;
-}
-
-.concepts-manim-loop-fill {
-  height: 100%;
-  background: var(--brand-accent, #58c4dd);
-  opacity: 0.7;
-  transition: width 80ms linear;
-}
-
 .concepts-manim-theme-concepts .concepts-manim-stage {
   background: var(--surface-code, #11161f);
 }
@@ -115,81 +98,116 @@
   margin: 0;
 }
 
-.concepts-manim-controls {
+/* Interactive Stage Stepper Bar (mode="stages") */
+.concepts-manim-stages-bar {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.55rem 0.85rem;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.6rem 0.85rem;
   border-top: 1px solid var(--border-subtle, #242d3d);
   background: var(--surface-subtle, #1a212d);
 }
 
-.concepts-manim-icon-btn,
-.concepts-manim-speed-btn {
+.concepts-manim-stage-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  flex: 1;
+  justify-content: center;
+}
+
+.concepts-manim-stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  height: 1.9rem;
+  padding: 0 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, #242d3d);
+  background: var(--surface-card, #141922);
+  color: var(--ink-secondary, #9aa4b5);
+  font-size: 0.74rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.concepts-manim-stage-pill:hover {
+  border-color: var(--brand-accent, #58c4dd);
+  color: var(--ink-primary, #eef1f6);
+}
+
+.concepts-manim-stage-pill-active {
+  border-color: var(--brand-accent, #58c4dd);
+  background: var(--brand-accent-soft, rgba(88, 196, 221, 0.14));
+  color: var(--brand-accent, #58c4dd);
+}
+
+.concepts-manim-stage-num {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 1.85rem;
-  min-width: 1.85rem;
-  padding: 0 0.4rem;
-  border-radius: 0.4rem;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.18);
+  font-size: 0.68rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.concepts-manim-stage-pill-active .concepts-manim-stage-num {
+  background: var(--brand-accent, #58c4dd);
+  color: #ffffff;
+}
+
+.concepts-manim-stage-nav-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.concepts-manim-nav-btn,
+.concepts-manim-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  height: 1.9rem;
+  min-width: 1.9rem;
+  padding: 0 0.55rem;
+  border-radius: 0.45rem;
   border: 1px solid var(--border-subtle, #242d3d);
   background: var(--surface-card, #141922);
   color: var(--ink-primary, #eef1f6);
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color 120ms ease, color 120ms ease;
+  transition: border-color 120ms ease, color 120ms ease, opacity 120ms ease;
 }
 
-.concepts-manim-icon-btn:hover,
-.concepts-manim-speed-btn:hover {
+.concepts-manim-icon-btn {
+  padding: 0 0.4rem;
+}
+
+.concepts-manim-nav-btn:hover:not(:disabled),
+.concepts-manim-icon-btn:hover:not(:disabled) {
   border-color: var(--brand-accent, #58c4dd);
   color: var(--brand-accent, #58c4dd);
 }
 
-.concepts-manim-scrubber-wrap {
-  position: relative;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  margin: 0 0.25rem;
+.concepts-manim-nav-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
-.concepts-manim-scrubber {
-  width: 100%;
-  accent-color: var(--brand-accent, #58c4dd);
-  cursor: pointer;
-}
-
-.concepts-manim-markers {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.concepts-manim-marker {
-  position: absolute;
-  top: 50%;
-  width: 2px;
-  height: 10px;
-  transform: translate(-50%, -50%);
-  background: var(--ink-muted, #7d889b);
-  opacity: 0.65;
-  border-radius: 1px;
-}
-
-.concepts-manim-time {
-  font-variant-numeric: tabular-nums;
-  font-size: 0.75rem;
-  color: var(--ink-secondary, #9aa4b5);
-  min-width: 5.5rem;
-  text-align: right;
-}
-
+/* Interactive Value Controls */
 .concepts-manim-params {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 0.75rem;
   padding: 0.7rem 0.9rem;
   border-top: 1px solid var(--border-subtle, #242d3d);

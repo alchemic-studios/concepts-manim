@@ -1,4 +1,8 @@
-export { ManimScene, type ManimSceneProps } from "./ManimScene";
+export {
+  ManimScene,
+  type ManimPlaybackMode,
+  type ManimSceneProps,
+} from "./ManimScene";
 export { MathBlock, InlineMath } from "./MathEquation";
 
 import { ManimScene } from "./ManimScene";
