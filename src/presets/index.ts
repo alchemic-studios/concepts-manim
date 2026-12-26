@@ -8,7 +8,9 @@ import {
   MoveTo,
   ShowPassingFlash,
   Transform,
+  UpdateFromAlphaFunc,
 } from "../core/animation";
+import { linear } from "../core/rateFunctions";
 import {
   BLUE,
   DEG,
@@ -55,11 +57,30 @@ export interface ManimParamSpec {
   unit?: string;
 }
 
+export interface ManimPointerTarget {
+  /** World-space origin of the interactive pad */
+  origin: Vec3;
+  /** World-space hit radius around origin */
+  radius: number;
+  /** Parameter key updated with pointer angle in degrees */
+  angleParamKey: string;
+  /** Optional parameter key updated with normalized magnitude */
+  magnitudeParamKey?: string;
+  minMagnitude?: number;
+  maxMagnitude?: number;
+  /** Short hint displayed in the figure header */
+  hint?: string;
+}
+
 export interface ManimPresetDefinition {
   id: string;
   title: string;
   caption?: string;
   is3D?: boolean;
+  /** Seamless closed-cycle loops can set loopHold: 0 so rotation never pauses/stutters */
+  loopHold?: number;
+  /** Optional direct canvas drag target (e.g. dragging an embedding vector inside its box) */
+  pointerTarget?: ManimPointerTarget;
   params?: ManimParamSpec[];
   build: (params: Record<string, number>) => Scene;
 }
@@ -235,58 +256,74 @@ export const qkvProjectionPreset: ManimPresetDefinition = {
   id: "qkv-projection",
   title: "Projecting One Embedding into Q, K, and V",
   caption:
-    "A single token embedding x is multiplied by three learned weight matrices (W_Q, W_K, W_V) to play three distinct roles at once.",
+    "Drag the blue vector x inside the left box (or watch it orbit) to see how W_Q, W_K, and W_V map the exact same input into three different subspaces.",
+  loopHold: 0,
+  pointerTarget: {
+    origin: [-4.6, -0.35, 0],
+    radius: 1.55,
+    angleParamKey: "angle",
+    magnitudeParamKey: "mag",
+    minMagnitude: 0.3,
+    maxMagnitude: 1.15,
+    hint: "Drag vector x in box",
+  },
   params: [
     {
       key: "angle",
       label: "Embedding Angle",
-      min: -60,
-      max: 120,
-      step: 10,
-      defaultValue: 35,
+      min: -180,
+      max: 180,
+      step: 5,
+      defaultValue: 28,
       unit: "°",
+    },
+    {
+      key: "mag",
+      label: "Embedding Norm",
+      min: 0.3,
+      max: 1.15,
+      step: 0.05,
+      defaultValue: 1.0,
     },
   ],
   build: (p) => {
-    const theta = (p.angle ?? 28) * DEG;
-    const thetaRotated = theta + 58 * DEG;
+    const baseTheta = (p.angle ?? 28) * DEG;
+    const mag = p.mag ?? 1.0;
     const scene = new Scene();
 
-    // Left panel: Input embedding x
-    const inOrigin: Vec3 = [-4.6, -0.3, 0];
+    // Static Left panel: Input embedding x (added immediately so it NEVER flashes on loop)
+    const inOrigin: Vec3 = [-4.6, -0.35, 0];
     const inBox = new RoundedRectangle({
-      width: 2.8,
-      height: 3.1,
+      width: 2.9,
+      height: 3.15,
       cornerRadius: 0.2,
-      strokeColor: GREY_C,
+      strokeColor: BLUE,
+      strokeOpacity: 0.55,
       fillColor: GREY_D,
       fillOpacity: 0.22,
-      strokeWidth: 1.5,
-    }).moveTo([-4.6, -0.1, 0]);
+      strokeWidth: 1.6,
+    }).moveTo([-4.6, -0.15, 0]);
     const inTitle = new Text('Token x ("cup")', {
       position: [-4.6, 1.85, 0],
       fontSize: 16,
       color: BLUE,
       fontWeight: 600,
     });
-    const xVec: Vec3 = [1.05 * Math.cos(theta), 1.05 * Math.sin(theta), 0];
-    const xVec2: Vec3 = [
-      1.05 * Math.cos(thetaRotated),
-      1.05 * Math.sin(thetaRotated),
-      0,
-    ];
-    const xArrow = new Arrow(
-      inOrigin,
-      [inOrigin[0] + xVec[0], inOrigin[1] + xVec[1], 0],
-      { color: BLUE, strokeWidth: 4 },
-    );
-    const xArrowRotated = new Arrow(
-      inOrigin,
-      [inOrigin[0] + xVec2[0], inOrigin[1] + xVec2[1], 0],
-      { color: BLUE, strokeWidth: 4 },
-    );
+    const inGuideCircle = new Circle({
+      center: inOrigin,
+      radius: 1.05,
+      strokeColor: GREY_C,
+      strokeOpacity: 0.28,
+      strokeWidth: 1.2,
+      strokeDasharray: "4 4",
+    });
+    const inOriginDot = new Dot({
+      point: inOrigin,
+      radius: 0.05,
+      color: GREY_B,
+    });
 
-    // Three projected subspaces on the right
+    // Static Right panels: Three projected subspaces
     const roles = [
       {
         name: "Query  q = x W_Q",
@@ -294,8 +331,8 @@ export const qkvProjectionPreset: ManimPresetDefinition = {
         color: PURPLE,
         center: [2.3, 2.1, 0] as Vec3,
         mat: [
-          [0.9, -0.4],
-          [0.5, 0.8],
+          [0.95, -0.45],
+          [0.5, 0.85],
         ],
       },
       {
@@ -304,8 +341,8 @@ export const qkvProjectionPreset: ManimPresetDefinition = {
         color: TEAL,
         center: [2.3, -0.1, 0] as Vec3,
         mat: [
-          [0.7, 0.6],
-          [-0.6, 0.7],
+          [0.7, 0.65],
+          [-0.65, 0.7],
         ],
       },
       {
@@ -314,26 +351,15 @@ export const qkvProjectionPreset: ManimPresetDefinition = {
         color: GREEN,
         center: [2.3, -2.3, 0] as Vec3,
         mat: [
-          [1.0, 0.2],
+          [1.05, 0.25],
           [-0.2, 0.9],
         ],
       },
     ];
 
-    scene.step("Input Token Embedding");
-    scene.play(
-      new FadeIn(inBox, { runTime: 0.5 }),
-      new FadeIn(inTitle, { runTime: 0.5 }),
-      new Create(xArrow, { runTime: 0.7 }),
-    );
+    scene.add(inBox, inTitle, inGuideCircle, inOriginDot);
 
-    scene.step("Linear Projections (W_Q, W_K, W_V)");
-    const connectors: Arrow[] = [];
-    const cards: RoundedRectangle[] = [];
-    const projArrows: Arrow[] = [];
-    const projArrowsRotated: Arrow[] = [];
-    const labels: Text[] = [];
-
+    const vecOrigins: Vec3[] = [];
     for (const r of roles) {
       const card = new RoundedRectangle({
         width: 5.8,
@@ -341,32 +367,32 @@ export const qkvProjectionPreset: ManimPresetDefinition = {
         cornerRadius: 0.18,
         strokeColor: r.color,
         fillColor: r.color,
-        fillOpacity: 0.12,
-        strokeWidth: 1.8,
+        fillOpacity: 0.11,
+        strokeWidth: 1.7,
       }).moveTo(r.center);
 
       const conn = new Arrow(
-        [-3.1, -0.1, 0],
+        [-3.05, -0.15, 0],
         [r.center[0] - 2.95, r.center[1], 0],
-        { color: r.color, strokeWidth: 2, tipLength: 0.2, tipWidth: 0.12 },
+        {
+          color: r.color,
+          strokeWidth: 1.8,
+          strokeOpacity: 0.65,
+          tipLength: 0.18,
+          tipWidth: 0.11,
+        },
       );
 
-      const vecOrigin: Vec3 = [r.center[0] + 1.65, r.center[1] - 0.15, 0];
-      const px = (r.mat[0][0] * xVec[0] + r.mat[0][1] * xVec[1]) * 0.62;
-      const py = (r.mat[1][0] * xVec[0] + r.mat[1][1] * xVec[1]) * 0.62;
-      const pArrow = new Arrow(
-        vecOrigin,
-        [vecOrigin[0] + px, vecOrigin[1] + py, 0],
-        { color: r.color, strokeWidth: 3.6, tipLength: 0.2, tipWidth: 0.13 },
-      );
+      const vOrig: Vec3 = [r.center[0] + 1.75, r.center[1], 0];
+      vecOrigins.push(vOrig);
 
-      const px2 = (r.mat[0][0] * xVec2[0] + r.mat[0][1] * xVec2[1]) * 0.62;
-      const py2 = (r.mat[1][0] * xVec2[0] + r.mat[1][1] * xVec2[1]) * 0.62;
-      const pArrow2 = new Arrow(
-        vecOrigin,
-        [vecOrigin[0] + px2, vecOrigin[1] + py2, 0],
-        { color: r.color, strokeWidth: 3.6, tipLength: 0.2, tipWidth: 0.13 },
-      );
+      const subCircle = new Circle({
+        center: vOrig,
+        radius: 0.65,
+        strokeColor: r.color,
+        strokeOpacity: 0.22,
+        strokeWidth: 1,
+      });
 
       const title = new Text(r.name, {
         position: [r.center[0] - 2.6, r.center[1] + 0.26, 0],
@@ -382,42 +408,70 @@ export const qkvProjectionPreset: ManimPresetDefinition = {
         textAnchor: "start",
       });
 
-      cards.push(card);
-      connectors.push(conn);
-      projArrows.push(pArrow);
-      projArrowsRotated.push(pArrow2);
-      labels.push(title, sub);
+      scene.add(card, conn, subCircle, title, sub);
     }
 
-    scene.play(
-      new LaggedStart(
-        connectors.map((c) => new Create(c, { runTime: 0.55 })),
-        { lagRatio: 0.15 },
-      ),
-      new LaggedStart(
-        cards.map((c) => new FadeIn(c, { runTime: 0.55 })),
-        { lagRatio: 0.15 },
-      ),
+    // Dynamic vector group (updated seamlessly from 0 -> 2π over 9 seconds with linear rateFunc)
+    const buildVectorsAtAngle = (theta: number) => {
+      const xVec: Vec3 = [
+        1.05 * mag * Math.cos(theta),
+        1.05 * mag * Math.sin(theta),
+        0,
+      ];
+      const xTip: Vec3 = [inOrigin[0] + xVec[0], inOrigin[1] + xVec[1], 0];
+      const xArrow = new Arrow(inOrigin, xTip, {
+        color: BLUE,
+        strokeWidth: 4,
+        tipLength: 0.22,
+        tipWidth: 0.14,
+      });
+      const xHandle = new Dot({
+        point: xTip,
+        radius: 0.1,
+        color: WHITE,
+        strokeColor: BLUE,
+        strokeWidth: 2.5,
+      });
+
+      const pArrows = roles.map((r, idx) => {
+        const vOrig = vecOrigins[idx];
+        const px = (r.mat[0][0] * xVec[0] + r.mat[0][1] * xVec[1]) * 0.6;
+        const py = (r.mat[1][0] * xVec[0] + r.mat[1][1] * xVec[1]) * 0.6;
+        return new Arrow(vOrig, [vOrig[0] + px, vOrig[1] + py, 0], {
+          color: r.color,
+          strokeWidth: 3.6,
+          tipLength: 0.2,
+          tipWidth: 0.13,
+        });
+      });
+
+      return { xArrow, xHandle, pArrows };
+    };
+
+    const liveVectors = buildVectorsAtAngle(baseTheta);
+    scene.add(
+      liveVectors.xArrow,
+      liveVectors.xHandle,
+      ...liveVectors.pArrows,
     );
+
+    scene.step("Continuous Subspace Projection");
     scene.play(
-      new LaggedStart(
-        [
-          ...labels.map((l) => new FadeIn(l, { runTime: 0.45 })),
-          ...projArrows.map((a) => new Create(a, { runTime: 0.6 })),
-        ],
-        { lagRatio: 0.06 },
+      new UpdateFromAlphaFunc(
+        liveVectors.xArrow,
+        (_mob, alpha) => {
+          const theta = baseTheta + alpha * Math.PI * 2;
+          const next = buildVectorsAtAngle(theta);
+          liveVectors.xArrow.interpolate(next.xArrow, next.xArrow, 1);
+          liveVectors.xHandle.interpolate(next.xHandle, next.xHandle, 1);
+          for (let i = 0; i < liveVectors.pArrows.length; i++) {
+            liveVectors.pArrows[i].interpolate(next.pArrows[i], next.pArrows[i], 1);
+          }
+        },
+        { runTime: 9.0, rateFunc: linear },
       ),
     );
 
-    scene.step("Distinct Subspace Transforms");
-    scene.play(
-      new Transform(xArrow, xArrowRotated, { runTime: 1.4 }),
-      ...projArrows.map(
-        (arr, idx) =>
-          new Transform(arr, projArrowsRotated[idx], { runTime: 1.4 }),
-      ),
-    );
-    scene.wait(0.3);
     return scene;
   },
 };
@@ -737,26 +791,25 @@ export const multiHeadAttentionPreset: ManimPresetDefinition = {
       { position: [0, 3.15, 0], scale: 0.78, color: WHITE },
     );
 
-    scene.step("Split into h Heads");
-    scene.play(new FadeIn(eq, { runTime: 0.7 }), new FadeIn(graph, { runTime: 1.0 }));
+    // Keep diagram & equation permanently visible so looping never flashes boxes to black
+    scene.add(eq, graph);
     scene.step("Parallel Subspace Routing");
     scene.play(
       new LaggedStart(
         graph.edgePaths.map(
           (edge) =>
             new ShowPassingFlash(edge.copy().setStroke(YELLOW, 5), {
-              runTime: 0.85,
+              runTime: 1.2,
             }),
         ),
-        { lagRatio: 0.15 },
+        { lagRatio: 0.18 },
       ),
     );
     const outNode = graph.nodeMap.get("out");
     if (outNode) {
       scene.step("Concatenate & Project (W_O)");
-      scene.play(new Indicate(outNode, { color: GREEN, runTime: 0.8 }));
+      scene.play(new Indicate(outNode, { color: GREEN, runTime: 0.9, scaleFactor: 1.08 }));
     }
-    scene.wait(0.6);
     return scene;
   },
 };

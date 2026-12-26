@@ -1,12 +1,15 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Play, RotateCcw } from "lucide-react";
+import { DEG } from "../core/constants";
+import { clamp } from "../core/math";
 import type { Renderable } from "../core/mobject";
 import { Scene } from "../core/scene";
 import {
   MANIM_PRESETS,
   type ManimParamSpec,
+  type ManimPointerTarget,
   type ManimPresetDefinition,
 } from "../presets";
 
@@ -29,9 +32,11 @@ export interface ManimSceneProps {
   caption?: string;
   /** Custom interactive value definitions (shown automatically in `"stages"` mode unless `showParams={false}`) */
   params?: ManimParamSpec[];
+  /** Optional direct in-canvas pointer drag target */
+  pointerTarget?: ManimPointerTarget;
   /** Fixed parameter overrides */
   paramValues?: Record<string, number>;
-  /** Seconds to hold the completed final frame before looping in `"loop"` mode (defaults to 1.6s) */
+  /** Seconds to hold the completed final frame before looping in `"loop"` mode */
   loopHold?: number;
   /** Override whether value controls appear (defaults to `true` in `"stages"` mode when params exist, `false` in `"loop"` mode) */
   showParams?: boolean;
@@ -50,8 +55,9 @@ export function ManimScene({
   title,
   caption,
   params: customParams,
+  pointerTarget: customPointerTarget,
   paramValues: externalParamValues,
-  loopHold = 1.6,
+  loopHold,
   showParams,
   theme = "3b1b",
   aspectRatio = 16 / 9,
@@ -60,6 +66,9 @@ export function ManimScene({
   const preset: ManimPresetDefinition | undefined = presetId
     ? MANIM_PRESETS[presetId]
     : undefined;
+
+  const effectiveLoopHold = loopHold ?? preset?.loopHold ?? 1.6;
+  const pointerTarget = customPointerTarget ?? preset?.pointerTarget;
 
   const paramSpecs = useMemo(
     () => customParams ?? preset?.params ?? [],
@@ -84,6 +93,7 @@ export function ManimScene({
 
   const cardRef = useRef<HTMLElement | null>(null);
   const [inViewport, setInViewport] = useState(true);
+  const [isManualSteering, setIsManualSteering] = useState(false);
 
   const builtScene = useMemo(() => {
     if (setup) return setup(resolvedParams);
@@ -120,7 +130,7 @@ export function ManimScene({
     return () => observer.disconnect();
   }, []);
 
-  // Continuous ambient loop in `mode === "loop"`
+  // Continuous ambient loop in `mode === "loop"` (pauses cleanly while user is manually steering a vector in-box)
   const didStartLoopRef = useRef(false);
   const loopCursorRef = useRef(0);
 
@@ -131,11 +141,11 @@ export function ManimScene({
       loopCursorRef.current = 0;
       setTime(0);
     }
-    if (!inViewport) return;
+    if (!inViewport || isManualSteering) return;
 
     let rafId = 0;
     let lastTs = performance.now();
-    const cycleSpan = totalDuration + Math.max(0, loopHold);
+    const cycleSpan = totalDuration + Math.max(0, effectiveLoopHold);
 
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - lastTs) / 1000);
@@ -153,7 +163,7 @@ export function ManimScene({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [mode, inViewport, totalDuration, loopHold]);
+  }, [mode, inViewport, isManualSteering, totalDuration, effectiveLoopHold]);
 
   // Smooth stage-to-stage animation in `mode === "stages"`
   useEffect(() => {
@@ -203,19 +213,27 @@ export function ManimScene({
     [stages],
   );
 
-  // Interactive 3D camera orbit override
+  // Interactive 3D camera orbit & 2D vector pointer steering
   const [orbitDelta, setOrbitDelta] = useState<{
     phiOffset: number;
     thetaOffset: number;
     zoomScale: number;
   }>({ phiOffset: 0, thetaOffset: 0, zoomScale: 1 });
-  const dragRef = useRef<{
-    active: boolean;
-    x: number;
-    y: number;
-    phi0: number;
-    theta0: number;
-  } | null>(null);
+  const dragRef = useRef<
+    | {
+        kind: "3d";
+        active: boolean;
+        x: number;
+        y: number;
+        phi0: number;
+        theta0: number;
+      }
+    | {
+        kind: "target";
+        active: boolean;
+      }
+    | null
+  >(null);
 
   const frame = useMemo(() => {
     const baseFrame = builtScene.evaluateAt(time);
@@ -240,10 +258,71 @@ export function ManimScene({
     });
   }, [builtScene, time, is3D, orbitDelta]);
 
+  const pointerToWorld2D = useCallback(
+    (svg: SVGSVGElement, clientX: number, clientY: number): [number, number] => {
+      const rect = svg.getBoundingClientRect();
+      const cam = frame.camera;
+      const sx = ((clientX - rect.left) / Math.max(1, rect.width)) * cam.viewWidth;
+      const sy = ((clientY - rect.top) / Math.max(1, rect.height)) * cam.viewHeight;
+      const ppu = (cam.viewHeight / cam.frameHeight) * cam.zoom;
+      const wx = (sx - cam.viewWidth / 2) / ppu + cam.center[0];
+      const wy = (cam.viewHeight / 2 - sy) / ppu + cam.center[1];
+      return [wx, wy];
+    },
+    [frame.camera],
+  );
+
+  const updatePointerTargetFromWorld = useCallback(
+    (wx: number, wy: number) => {
+      if (!pointerTarget) return;
+      const dx = wx - pointerTarget.origin[0];
+      const dy = wy - pointerTarget.origin[1];
+      const angleDeg = Math.round((Math.atan2(dy, dx) / DEG) * 10) / 10;
+      const dist = Math.hypot(dx, dy);
+
+      setInternalParamValues((prev) => {
+        const next: Record<string, number> = {
+          ...prev,
+          [pointerTarget.angleParamKey]: angleDeg,
+        };
+        if (pointerTarget.magnitudeParamKey) {
+          next[pointerTarget.magnitudeParamKey] =
+            Math.round(
+              clamp(
+                dist,
+                pointerTarget.minMagnitude ?? 0.3,
+                pointerTarget.maxMagnitude ?? 1.15,
+              ) * 100,
+            ) / 100;
+        }
+        return next;
+      });
+    },
+    [pointerTarget],
+  );
+
   const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (pointerTarget) {
+      const [wx, wy] = pointerToWorld2D(e.currentTarget, e.clientX, e.clientY);
+      const dist = Math.hypot(
+        wx - pointerTarget.origin[0],
+        wy - pointerTarget.origin[1],
+      );
+      if (dist <= pointerTarget.radius) {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        dragRef.current = { kind: "target", active: true };
+        setIsManualSteering(true);
+        loopCursorRef.current = 0;
+        setTime(0);
+        updatePointerTargetFromWorld(wx, wy);
+        return;
+      }
+    }
+
     if (!is3D) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = {
+      kind: "3d",
       active: true,
       x: e.clientX,
       y: e.clientY,
@@ -253,25 +332,42 @@ export function ManimScene({
   };
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!dragRef.current?.active) return;
-    const dx = e.clientX - dragRef.current.x;
-    const dy = e.clientY - dragRef.current.y;
-    setOrbitDelta((prev) => ({
-      ...prev,
-      thetaOffset: dragRef.current!.theta0 - dx * 0.008,
-      phiOffset: dragRef.current!.phi0 + dy * 0.008,
-    }));
+    const drag = dragRef.current;
+    if (!drag?.active) return;
+
+    if (drag.kind === "target" && pointerTarget) {
+      const [wx, wy] = pointerToWorld2D(e.currentTarget, e.clientX, e.clientY);
+      updatePointerTargetFromWorld(wx, wy);
+      return;
+    }
+
+    if (drag.kind === "3d") {
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      setOrbitDelta((prev) => ({
+        ...prev,
+        thetaOffset: drag.theta0 - dx * 0.008,
+        phiOffset: drag.phi0 + dy * 0.008,
+      }));
+    }
   };
 
   const handlePointerUp = () => {
     if (dragRef.current) dragRef.current.active = false;
   };
 
+  const handleResumeLoop = useCallback(() => {
+    loopCursorRef.current = 0;
+    setTime(0);
+    setIsManualSteering(false);
+  }, []);
+
   const displayTitle = title ?? preset?.title;
   const displayCaption = caption ?? preset?.caption;
   const shouldShowParams =
     (showParams ?? mode === "stages") && paramSpecs.length > 0;
   const currentStage = stages[Math.min(stageIndex, stages.length - 1)];
+  const headerHint = pointerTarget?.hint ?? (is3D ? "Drag to orbit 3D" : undefined);
 
   return (
     <figure
@@ -280,7 +376,10 @@ export function ManimScene({
       data-manim-mode={mode}
       data-manim-3d={is3D ? "true" : "false"}
     >
-      {(displayTitle || is3D || (mode === "stages" && currentStage)) && (
+      {(displayTitle ||
+        headerHint ||
+        isManualSteering ||
+        (mode === "stages" && currentStage)) && (
         <div className="concepts-manim-header">
           <div className="concepts-manim-title-group">
             {displayTitle && (
@@ -292,11 +391,22 @@ export function ManimScene({
               </span>
             )}
           </div>
-          {is3D && (
-            <div className="concepts-manim-header-actions">
-              <span className="concepts-manim-hint">Drag to orbit 3D</span>
-            </div>
-          )}
+          <div className="concepts-manim-header-actions">
+            {isManualSteering ? (
+              <button
+                type="button"
+                className="concepts-manim-resume-btn"
+                onClick={handleResumeLoop}
+              >
+                <Play size={12} />
+                <span>Resume orbit</span>
+              </button>
+            ) : (
+              headerHint && (
+                <span className="concepts-manim-hint">{headerHint}</span>
+              )
+            )}
+          </div>
         </div>
       )}
 
@@ -306,7 +416,9 @@ export function ManimScene({
       >
         <svg
           viewBox={`0 0 ${frame.camera.viewWidth} ${frame.camera.viewHeight}`}
-          className={`concepts-manim-svg ${is3D ? "concepts-manim-svg-3d" : ""}`}
+          className={`concepts-manim-svg ${is3D ? "concepts-manim-svg-3d" : ""} ${
+            pointerTarget ? "concepts-manim-svg-interactive" : ""
+          }`.trim()}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
