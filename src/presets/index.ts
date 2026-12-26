@@ -248,7 +248,8 @@ export const qkvProjectionPreset: ManimPresetDefinition = {
     },
   ],
   build: (p) => {
-    const theta = (p.angle ?? 35) * DEG;
+    const theta = (p.angle ?? 28) * DEG;
+    const thetaRotated = theta + 58 * DEG;
     const scene = new Scene();
 
     // Left panel: Input embedding x
@@ -269,9 +270,19 @@ export const qkvProjectionPreset: ManimPresetDefinition = {
       fontWeight: 600,
     });
     const xVec: Vec3 = [1.05 * Math.cos(theta), 1.05 * Math.sin(theta), 0];
+    const xVec2: Vec3 = [
+      1.05 * Math.cos(thetaRotated),
+      1.05 * Math.sin(thetaRotated),
+      0,
+    ];
     const xArrow = new Arrow(
       inOrigin,
       [inOrigin[0] + xVec[0], inOrigin[1] + xVec[1], 0],
+      { color: BLUE, strokeWidth: 4 },
+    );
+    const xArrowRotated = new Arrow(
+      inOrigin,
+      [inOrigin[0] + xVec2[0], inOrigin[1] + xVec2[1], 0],
       { color: BLUE, strokeWidth: 4 },
     );
 
@@ -311,15 +322,16 @@ export const qkvProjectionPreset: ManimPresetDefinition = {
 
     scene.step("Input Token Embedding");
     scene.play(
-      new FadeIn(inBox, { runTime: 0.6 }),
-      new FadeIn(inTitle, { runTime: 0.6 }),
-      new Create(xArrow, { runTime: 0.8 }),
+      new FadeIn(inBox, { runTime: 0.5 }),
+      new FadeIn(inTitle, { runTime: 0.5 }),
+      new Create(xArrow, { runTime: 0.7 }),
     );
 
     scene.step("Linear Projections (W_Q, W_K, W_V)");
     const connectors: Arrow[] = [];
     const cards: RoundedRectangle[] = [];
     const projArrows: Arrow[] = [];
+    const projArrowsRotated: Arrow[] = [];
     const labels: Text[] = [];
 
     for (const r of roles) {
@@ -348,6 +360,14 @@ export const qkvProjectionPreset: ManimPresetDefinition = {
         { color: r.color, strokeWidth: 3.6, tipLength: 0.2, tipWidth: 0.13 },
       );
 
+      const px2 = (r.mat[0][0] * xVec2[0] + r.mat[0][1] * xVec2[1]) * 0.62;
+      const py2 = (r.mat[1][0] * xVec2[0] + r.mat[1][1] * xVec2[1]) * 0.62;
+      const pArrow2 = new Arrow(
+        vecOrigin,
+        [vecOrigin[0] + px2, vecOrigin[1] + py2, 0],
+        { color: r.color, strokeWidth: 3.6, tipLength: 0.2, tipWidth: 0.13 },
+      );
+
       const title = new Text(r.name, {
         position: [r.center[0] - 2.6, r.center[1] + 0.26, 0],
         fontSize: 15,
@@ -365,29 +385,39 @@ export const qkvProjectionPreset: ManimPresetDefinition = {
       cards.push(card);
       connectors.push(conn);
       projArrows.push(pArrow);
+      projArrowsRotated.push(pArrow2);
       labels.push(title, sub);
     }
 
     scene.play(
       new LaggedStart(
-        connectors.map((c) => new Create(c, { runTime: 0.6 })),
+        connectors.map((c) => new Create(c, { runTime: 0.55 })),
         { lagRatio: 0.15 },
       ),
       new LaggedStart(
-        cards.map((c) => new FadeIn(c, { runTime: 0.6 })),
+        cards.map((c) => new FadeIn(c, { runTime: 0.55 })),
         { lagRatio: 0.15 },
       ),
     );
     scene.play(
       new LaggedStart(
         [
-          ...labels.map((l) => new FadeIn(l, { runTime: 0.5 })),
-          ...projArrows.map((a) => new Create(a, { runTime: 0.7 })),
+          ...labels.map((l) => new FadeIn(l, { runTime: 0.45 })),
+          ...projArrows.map((a) => new Create(a, { runTime: 0.6 })),
         ],
         { lagRatio: 0.06 },
       ),
     );
-    scene.wait(0.7);
+
+    scene.step("Distinct Subspace Transforms");
+    scene.play(
+      new Transform(xArrow, xArrowRotated, { runTime: 1.4 }),
+      ...projArrows.map(
+        (arr, idx) =>
+          new Transform(arr, projArrowsRotated[idx], { runTime: 1.4 }),
+      ),
+    );
+    scene.wait(0.3);
     return scene;
   },
 };
@@ -399,54 +429,60 @@ export const scaledDotProductPreset: ManimPresetDefinition = {
   id: "scaled-dot-product",
   title: "Why Divide by √d_k? Softmax Saturation",
   caption:
-    "As head dimension d_k grows, raw dot products grow in variance. Toggle scaling off (0) at high d_k to see softmax collapse onto a single spike where gradients vanish.",
+    "At d_k = 64, unscaled dot products push softmax into a single saturated spike (vanishing gradients) — dividing by √64 = 8 restores healthy gradient flow.",
   params: [
     { key: "dk", label: "Head Dim (d_k)", min: 4, max: 512, step: 12, defaultValue: 64 },
     { key: "scaled", label: "1/√d_k Scaling (0=Off, 1=On)", min: 0, max: 1, step: 1, defaultValue: 1 },
   ],
   build: (p) => {
     const dk = Math.max(1, p.dk ?? 64);
-    const useScale = (p.scaled ?? 1) >= 0.5;
+    const hasExplicitScaledParam = p.scaled !== undefined;
+    const finalScaled = (p.scaled ?? 1) >= 0.5;
     const scene = new Scene();
 
-    // Normalized cosine similarities scaled by √d_k (variance of dot product of unit-variance components is d_k)
     const cosines = [0.82, 0.55, 0.18, -0.25];
     const keyLabels = ['k₁ ("cup")', 'k₂ ("robot")', 'k₃ ("heavy")', 'k₄ ("The")'];
     const rawDots = cosines.map((c) => c * Math.sqrt(dk));
-    const scaleFactor = useScale ? 1 / Math.sqrt(dk) : 1;
-    const logits = rawDots.map((d) => d * scaleFactor);
-    const maxL = Math.max(...logits);
-    const exps = logits.map((l) => Math.exp(l - maxL));
-    const sumExp = exps.reduce((a, b) => a + b, 0);
-    const probs = exps.map((e) => e / sumExp);
 
-    const eqTex = new MathTex(
-      useScale
-        ? `\\text{score}_j = \\frac{q \\cdot k_j}{\\sqrt{${dk}}} \\;\\longrightarrow\\; \\text{softmax}`
-        : `\\text{score}_j = q \\cdot k_j \\;(\\text{unscaled, } d_k=${dk}) \\;\\longrightarrow\\; \\text{softmax}`,
-      {
-        position: [0, 3.1, 0],
-        scale: 0.8,
-        color: useScale ? TEAL : ORANGE,
-      },
+    const computeSoftmax = (scaled: boolean) => {
+      const factor = scaled ? 1 / Math.sqrt(dk) : 1;
+      const logits = rawDots.map((d) => d * factor);
+      const maxL = Math.max(...logits);
+      const exps = logits.map((l) => Math.exp(l - maxL));
+      const sumExp = exps.reduce((a, b) => a + b, 0);
+      return { logits, probs: exps.map((e) => e / sumExp) };
+    };
+
+    const unscaledData = computeSoftmax(false);
+    const targetData = computeSoftmax(finalScaled);
+
+    const unscaledEq = new MathTex(
+      `\\text{Unscaled } (d_k=${dk}): \\; q \\cdot k_j \\;\\longrightarrow\\; \\text{saturated softmax}`,
+      { position: [0, 3.1, 0], scale: 0.78, color: ORANGE },
+    );
+    const scaledEq = new MathTex(
+      finalScaled
+        ? `\\text{Scaled } (d_k=${dk}): \\; \\frac{q \\cdot k_j}{\\sqrt{${dk}}} \\;\\longrightarrow\\; \\text{healthy softmax}`
+        : `\\text{Unscaled } (d_k=${dk}): \\; q \\cdot k_j \\;\\longrightarrow\\; \\text{saturated softmax}`,
+      { position: [0, 3.1, 0], scale: 0.78, color: finalScaled ? TEAL : ORANGE },
     );
 
     // Left: Query vs Key vector fan
-    const origin: Vec3 = [-4.0, -0.6, 0];
+    const origin: Vec3 = [-4.1, -0.6, 0];
     const circle = new Circle({
       center: origin,
-      radius: 1.8,
+      radius: 1.75,
       strokeColor: GREY_D,
       strokeWidth: 1.5,
     });
     const qAngle = 40 * DEG;
     const qArrow = new Arrow(
       origin,
-      [origin[0] + 1.8 * Math.cos(qAngle), origin[1] + 1.8 * Math.sin(qAngle), 0],
+      [origin[0] + 1.75 * Math.cos(qAngle), origin[1] + 1.75 * Math.sin(qAngle), 0],
       { color: YELLOW, strokeWidth: 4 },
     );
     const qLabel = new Text('Query q ("it")', {
-      position: [origin[0] + 1.5, origin[1] + 1.65, 0],
+      position: [origin[0] + 1.45, origin[1] + 1.65, 0],
       fontSize: 14,
       color: YELLOW,
       fontWeight: 600,
@@ -458,50 +494,60 @@ export const scaledDotProductPreset: ManimPresetDefinition = {
       (ang, idx) =>
         new Arrow(
           origin,
-          [origin[0] + 1.55 * Math.cos(ang), origin[1] + 1.55 * Math.sin(ang), 0],
+          [origin[0] + 1.5 * Math.cos(ang), origin[1] + 1.5 * Math.sin(ang), 0],
           { color: kColors[idx], strokeWidth: 2.6, tipLength: 0.2, tipWidth: 0.12 },
         ),
     );
 
-    // Right: Softmax probability bar chart
     const chartLeft = -0.35;
     const barMaxW = 3.1;
-    const bars: Rectangle[] = [];
-    const barTexts: Text[] = [];
+    const buildBars = (data: { logits: number[]; probs: number[] }, isScaled: boolean) => {
+      const bars: Rectangle[] = [];
+      const pctTexts: Text[] = [];
+      const keyTexts: Text[] = [];
+      for (let i = 0; i < data.probs.length; i++) {
+        const y = 1.35 - i * 1.05;
+        const prob = data.probs[i];
+        const w = Math.max(0.06, prob * barMaxW);
+        const barColor = !isScaled && prob > 0.85 ? ORANGE : kColors[i];
+        bars.push(
+          new Rectangle({
+            width: w,
+            height: 0.52,
+            fillColor: barColor,
+            fillOpacity: 0.84,
+            strokeColor: barColor,
+            strokeWidth: 1.5,
+          }).moveTo([chartLeft + 1.3 + w / 2, y, 0]),
+        );
+        keyTexts.push(
+          new Text(keyLabels[i], {
+            position: [chartLeft + 1.1, y, 0],
+            fontSize: 14,
+            color: WHITE,
+            textAnchor: "end",
+          }),
+        );
+        pctTexts.push(
+          new Text(
+            `${(prob * 100).toFixed(1)}%  (logit ${data.logits[i].toFixed(2)})`,
+            {
+              position: [chartLeft + 1.45 + w, y, 0],
+              fontSize: 13,
+              color: !isScaled && prob > 0.85 ? ORANGE : GREY_B,
+              textAnchor: "start",
+            },
+          ),
+        );
+      }
+      return { bars, keyTexts, pctTexts };
+    };
 
-    for (let i = 0; i < probs.length; i++) {
-      const y = 1.35 - i * 1.05;
-      const prob = probs[i];
-      const w = Math.max(0.06, prob * barMaxW);
-      const bar = new Rectangle({
-        width: w,
-        height: 0.52,
-        fillColor: kColors[i],
-        fillOpacity: 0.82,
-        strokeColor: kColors[i],
-        strokeWidth: 1.5,
-      }).moveTo([chartLeft + 1.3 + w / 2, y, 0]);
-
-      const lbl = new Text(keyLabels[i], {
-        position: [chartLeft + 1.1, y, 0],
-        fontSize: 14,
-        color: WHITE,
-        textAnchor: "end",
-      });
-
-      const pct = new Text(
-        `${(prob * 100).toFixed(1)}%  (logit ${logits[i].toFixed(2)})`,
-        {
-          position: [chartLeft + 1.45 + w, y, 0],
-          fontSize: 13,
-          color: prob > 0.92 && !useScale ? ORANGE : GREY_B,
-          textAnchor: "start",
-        },
-      );
-
-      bars.push(bar);
-      barTexts.push(lbl, pct);
-    }
+    const startChart = buildBars(
+      hasExplicitScaledParam && !finalScaled ? targetData : unscaledData,
+      false,
+    );
+    const endChart = buildBars(targetData, finalScaled);
 
     const baseLine = new Line(
       [chartLeft + 1.3, -2.3, 0],
@@ -511,34 +557,45 @@ export const scaledDotProductPreset: ManimPresetDefinition = {
 
     scene.step("Query & Candidate Keys");
     scene.play(
-      new FadeIn(eqTex, { runTime: 0.6 }),
-      new Create(circle, { runTime: 0.6 }),
-      new Create(qArrow, { runTime: 0.7 }),
+      new FadeIn(unscaledEq, { runTime: 0.5 }),
+      new Create(circle, { runTime: 0.5 }),
+      new Create(qArrow, { runTime: 0.6 }),
       new FadeIn(qLabel, { runTime: 0.5 }),
-    );
-    scene.play(
       new LaggedStart(
-        kArrows.map((a) => new Create(a, { runTime: 0.5 })),
-        { lagRatio: 0.12 },
+        kArrows.map((a) => new Create(a, { runTime: 0.45 })),
+        { lagRatio: 0.1 },
       ),
     );
 
-    scene.step("Softmax Attention Weights");
+    scene.step("Unscaled QK^T Saturates Softmax");
     scene.play(
-      new Create(baseLine, { runTime: 0.4 }),
+      new Create(baseLine, { runTime: 0.35 }),
       new LaggedStart(
-        bars.map((b) => new GrowFromCenter(b, { runTime: 0.6 })),
-        { lagRatio: 0.12 },
+        startChart.bars.map((b) => new GrowFromCenter(b, { runTime: 0.55 })),
+        { lagRatio: 0.1 },
       ),
-      new FadeIn(barTexts[0], { runTime: 0.5 }),
-    );
-    scene.play(
       new LaggedStart(
-        barTexts.slice(1).map((t) => new FadeIn(t, { runTime: 0.35 })),
-        { lagRatio: 0.06 },
+        [...startChart.keyTexts, ...startChart.pctTexts].map((t) =>
+          new FadeIn(t, { runTime: 0.4 }),
+        ),
+        { lagRatio: 0.04 },
       ),
     );
-    scene.wait(0.7);
+    scene.wait(0.65);
+
+    if (finalScaled) {
+      scene.step("Divide by √d_k → Healthy Weights");
+      scene.play(
+        new Transform(unscaledEq, scaledEq, { runTime: 1.1 }),
+        ...startChart.bars.map(
+          (b, idx) => new Transform(b, endChart.bars[idx], { runTime: 1.1 }),
+        ),
+        ...startChart.pctTexts.map(
+          (t, idx) => new Transform(t, endChart.pctTexts[idx], { runTime: 1.1 }),
+        ),
+      );
+    }
+    scene.wait(0.3);
     return scene;
   },
 };
@@ -547,7 +604,7 @@ export const selfAttentionPreset: ManimPresetDefinition = {
   id: "self-attention",
   title: "Token-by-Token Self-Attention Matrix",
   caption:
-    "Pick a Query row and adjust softmax temperature τ to inspect which Keys each word attends to.",
+    'Each row sums to 1.0 after softmax — watch focus step from verb arguments ("grasped") to pronoun coreference ("it" → "cup").',
   params: [
     { key: "queryRow", label: "Active Query Row", min: 0, max: 4, step: 1, defaultValue: 4 },
     { key: "temp", label: "Temperature (τ)", min: 0.3, max: 2.5, step: 0.1, defaultValue: 0.8 },
@@ -561,7 +618,7 @@ export const selfAttentionPreset: ManimPresetDefinition = {
       [1.6, 1.9, 0.3, 1.7, 0.4],
       [0.2, 0.3, 1.4, 1.5, 0.2],
       [0.7, 1.4, 0.8, 2.1, 0.6],
-      [1.1, 0.8, 0.2, 2.4, 1.3], // "it" attends strongly to "cup" (and somewhat to "robot")!
+      [1.1, 0.8, 0.2, 2.4, 1.3],
     ];
     const weights = rawLogits.map((row) => {
       const exps = row.map((v) => Math.exp(v / temp));
@@ -574,29 +631,39 @@ export const selfAttentionPreset: ManimPresetDefinition = {
       `\\text{Attention}(Q,K,V) = \\text{softmax}\\!\\left(\\frac{QK^T}{\\sqrt{d_k}}\\right)V`,
       { position: [0, 3.05, 0], scale: 0.85, color: WHITE },
     );
-    const heatmap = new AttentionHeatmap(tokens, weights, {
+    const heatmapVerb = new AttentionHeatmap(tokens, weights, {
+      cellSize: 0.82,
+      highlightRow: 1,
+    }).shift([0.4, -0.45, 0]);
+    const heatmapTarget = new AttentionHeatmap(tokens, weights, {
       cellSize: 0.82,
       highlightRow: queryRow,
     }).shift([0.4, -0.45, 0]);
 
-    // Find argmax column in selected queryRow
     let bestCol = 0;
     for (let c = 1; c < weights[queryRow].length; c++) {
       if (weights[queryRow][c] > weights[queryRow][bestCol]) bestCol = c;
     }
 
-    scene.step("Attention Equation");
-    scene.play(new FadeIn(formula, { runTime: 0.8 }));
-    scene.step("Token-to-Token Weights");
-    scene.play(new FadeIn(heatmap, { runTime: 1.0 }));
-    scene.step(`Focus: "${tokens[queryRow]}" → "${tokens[bestCol]}"`);
+    scene.step("Scaled Dot-Product Grid");
     scene.play(
-      new Indicate(heatmap.cells[queryRow][bestCol], {
+      new FadeIn(formula, { runTime: 0.6 }),
+      new FadeIn(heatmapVerb, { runTime: 0.9 }),
+    );
+    scene.step('Query: "grasped" → "robot" & "cup"');
+    scene.play(
+      new Indicate(heatmapVerb.cells[1][0], { color: YELLOW, runTime: 0.7 }),
+      new Indicate(heatmapVerb.cells[1][3], { color: YELLOW, runTime: 0.7 }),
+    );
+    scene.step(`Query: "${tokens[queryRow]}" → "${tokens[bestCol]}"`);
+    scene.play(new Transform(heatmapVerb, heatmapTarget, { runTime: 0.6 }));
+    scene.play(
+      new Indicate(heatmapVerb.cells[queryRow][bestCol], {
         color: YELLOW,
         runTime: 0.9,
       }),
     );
-    scene.wait(0.6);
+    scene.wait(0.3);
     return scene;
   },
 };

@@ -26,12 +26,20 @@ export interface ManimSceneProps {
   title?: string;
   /** Optional caption displayed below the stage */
   caption?: string;
-  /** Custom interactive slider definitions */
+  /** Custom interactive slider definitions (opt-in when `showParams` is enabled) */
   params?: ManimParamSpec[];
-  /** Auto-play on mount (defaults to false for calm editorial reading) */
+  /** Fixed parameter overrides */
+  paramValues?: Record<string, number>;
+  /** Auto-play on mount (defaults to true for ambient 3Blue1Brown-style looping visuals) */
   autoPlay?: boolean;
-  /** Loop playback when reaching the end */
+  /** Loop playback continuously (defaults to true) */
   loop?: boolean;
+  /** Seconds to hold the completed final frame before looping back to 0 (defaults to 1.6s) */
+  loopHold?: number;
+  /** Show manual video-style playback toolbar (defaults to false for clean looping figures) */
+  controls?: boolean;
+  /** Show built-in parameter sliders (defaults to false) */
+  showParams?: boolean;
   /** Visual theme: "3b1b" (classic dark slate) or "concepts" (uses site surface tokens) */
   theme?: "3b1b" | "concepts";
   /** Aspect ratio width/height (default 16/9) */
@@ -48,8 +56,12 @@ export function ManimScene({
   title,
   caption,
   params: customParams,
-  autoPlay = false,
-  loop = false,
+  paramValues: externalParamValues,
+  autoPlay = true,
+  loop = true,
+  loopHold = 1.6,
+  controls = false,
+  showParams: initialShowParams = false,
   theme = "3b1b",
   aspectRatio = 16 / 9,
   className = "",
@@ -63,24 +75,63 @@ export function ManimScene({
     [customParams, preset],
   );
 
-  const [paramValues, setParamValues] = useState<Record<string, number>>(() => {
+  const [internalParamValues, setInternalParamValues] = useState<
+    Record<string, number>
+  >(() => {
     const initial: Record<string, number> = {};
     for (const p of paramSpecs) initial[p.key] = p.defaultValue;
     return initial;
   });
 
+  const resolvedParams = useMemo(
+    () =>
+      externalParamValues
+        ? { ...internalParamValues, ...externalParamValues }
+        : internalParamValues,
+    [internalParamValues, externalParamValues],
+  );
+
   const [isPlaying, setIsPlaying] = useState(autoPlay);
+  const [inViewport, setInViewport] = useState(true);
   const [speedIndex, setSpeedIndex] = useState(1); // 1x
+  const cardRef = useRef<HTMLElement | null>(null);
 
   const builtScene = useMemo(() => {
-    if (setup) return setup(paramValues);
-    if (preset) return preset.build(paramValues);
+    if (setup) return setup(resolvedParams);
+    if (preset) return preset.build(resolvedParams);
     return new Scene();
-  }, [setup, preset, paramValues]);
+  }, [setup, preset, resolvedParams]);
 
   const totalDuration = builtScene.getTotalDuration();
-  const [time, setTime] = useState(() => (autoPlay ? 0 : totalDuration));
-  const [showParams, setShowParams] = useState(paramSpecs.length > 0);
+  // SSR renders the completed diagram (totalDuration) so static HTML / SEO / no-JS snapshots are rich;
+  // client autoPlay immediately begins the smooth loop from 0.
+  const [time, setTime] = useState(() => totalDuration);
+  const [showParams, setShowParams] = useState(initialShowParams);
+
+  // Pause off-screen loops automatically via IntersectionObserver
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) setInViewport(entry.isIntersecting);
+      },
+      { rootMargin: "120px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Start loop from t = 0 on client mount when autoPlay is enabled
+  const didAutoStartRef = useRef(false);
+  useEffect(() => {
+    if (autoPlay && !didAutoStartRef.current) {
+      didAutoStartRef.current = true;
+      setTime(0);
+      setIsPlaying(true);
+    }
+  }, [autoPlay]);
 
   // Interactive 3D camera orbit override
   const [orbitDelta, setOrbitDelta] = useState<{
@@ -95,12 +146,20 @@ export function ManimScene({
     phi0: number;
     theta0: number;
   } | null>(null);
+
   const steps = useMemo(() => builtScene.getSteps(), [builtScene]);
   const is3D = builtScene.camera.is3D || Boolean(preset?.is3D);
 
-  // Playback loop via requestAnimationFrame
+  // Playback loop via requestAnimationFrame (includes end-of-cycle hold time before looping)
+  const cycleSpan = loop ? totalDuration + Math.max(0, loopHold) : totalDuration;
+  const playCursorRef = useRef(0);
+
   useEffect(() => {
-    if (!isPlaying) return;
+    playCursorRef.current = time;
+  }, [time]);
+
+  useEffect(() => {
+    if (!isPlaying || !inViewport) return;
     let rafId = 0;
     let lastTs = performance.now();
     const speed = SPEEDS[speedIndex];
@@ -108,21 +167,28 @@ export function ManimScene({
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - lastTs) / 1000) * speed;
       lastTs = now;
-      setTime((prev) => {
-        const next = prev + dt;
-        if (next >= totalDuration) {
-          if (loop) return 0;
+      const nextCursor = playCursorRef.current + dt;
+
+      if (nextCursor >= cycleSpan) {
+        if (loop) {
+          playCursorRef.current = 0;
+          setTime(0);
+        } else {
+          playCursorRef.current = totalDuration;
+          setTime(totalDuration);
           setIsPlaying(false);
-          return totalDuration;
+          return;
         }
-        return next;
-      });
+      } else {
+        playCursorRef.current = nextCursor;
+        setTime(Math.min(totalDuration, nextCursor));
+      }
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, speedIndex, totalDuration, loop]);
+  }, [isPlaying, inViewport, speedIndex, totalDuration, cycleSpan, loop]);
 
   // Evaluate scene frame deterministically at current `time`
   const frame = useMemo(() => {
@@ -136,20 +202,28 @@ export function ManimScene({
       return baseFrame;
     }
     return builtScene.evaluateAt(time, {
-      phi: Math.max(0.05, Math.min(Math.PI - 0.05, baseFrame.camera.phi + orbitDelta.phiOffset)),
+      phi: Math.max(
+        0.05,
+        Math.min(Math.PI - 0.05, baseFrame.camera.phi + orbitDelta.phiOffset),
+      ),
       theta: baseFrame.camera.theta + orbitDelta.thetaOffset,
-      zoom: Math.max(0.4, Math.min(2.5, baseFrame.camera.zoom * orbitDelta.zoomScale)),
+      zoom: Math.max(
+        0.4,
+        Math.min(2.5, baseFrame.camera.zoom * orbitDelta.zoomScale),
+      ),
     });
   }, [builtScene, time, is3D, orbitDelta]);
 
   const handleTogglePlay = useCallback(() => {
     if (!isPlaying && time >= totalDuration - 0.02) {
+      playCursorRef.current = 0;
       setTime(0);
     }
     setIsPlaying((p) => !p);
   }, [isPlaying, time, totalDuration]);
 
   const handleRestart = useCallback(() => {
+    playCursorRef.current = 0;
     setTime(0);
     setOrbitDelta({ phiOffset: 0, thetaOffset: 0, zoomScale: 1 });
     setIsPlaying(true);
@@ -163,6 +237,7 @@ export function ManimScene({
         0,
         Math.min(steps.length - 1, frame.activeStepIndex + delta),
       );
+      playCursorRef.current = steps[nextIdx].time;
       setTime(steps[nextIdx].time);
     },
     [steps, frame.activeStepIndex],
@@ -199,13 +274,15 @@ export function ManimScene({
   const displayTitle = title ?? preset?.title;
   const displayCaption = caption ?? preset?.caption;
   const activeStep = steps[frame.activeStepIndex];
+  const progressPct = Math.min(100, Math.max(0, (time / totalDuration) * 100));
 
   return (
     <figure
+      ref={cardRef}
       className={`concepts-manim-card concepts-manim-theme-${theme} ${className}`.trim()}
       data-manim-3d={is3D ? "true" : "false"}
     >
-      {(displayTitle || activeStep || paramSpecs.length > 0) && (
+      {(displayTitle || activeStep || (controls && paramSpecs.length > 0)) && (
         <div className="concepts-manim-header">
           <div className="concepts-manim-title-group">
             {displayTitle && (
@@ -219,7 +296,7 @@ export function ManimScene({
             {is3D && (
               <span className="concepts-manim-hint">Drag to orbit 3D</span>
             )}
-            {paramSpecs.length > 0 && (
+            {controls && paramSpecs.length > 0 && (
               <button
                 type="button"
                 className="concepts-manim-icon-btn"
@@ -248,96 +325,109 @@ export function ManimScene({
         >
           {frame.renderables.map((item, idx) => renderItem(item, idx))}
         </svg>
-      </div>
 
-      <div className="concepts-manim-controls">
-        <button
-          type="button"
-          className="concepts-manim-icon-btn"
-          onClick={handleTogglePlay}
-          aria-label={isPlaying ? "Pause animation" : "Play animation"}
-        >
-          {isPlaying ? <Pause size={16} /> : <Play size={16} />}
-        </button>
-
-        <button
-          type="button"
-          className="concepts-manim-icon-btn"
-          onClick={handleRestart}
-          aria-label="Restart animation"
-          title="Restart"
-        >
-          <RotateCcw size={15} />
-        </button>
-
-        {steps.length > 1 && (
-          <>
-            <button
-              type="button"
-              className="concepts-manim-icon-btn"
-              onClick={() => handleStep(-1)}
-              aria-label="Previous step"
-              title="Previous step"
-            >
-              <SkipBack size={15} />
-            </button>
-            <button
-              type="button"
-              className="concepts-manim-icon-btn"
-              onClick={() => handleStep(1)}
-              aria-label="Next step"
-              title="Next step"
-            >
-              <SkipForward size={15} />
-            </button>
-          </>
+        {!controls && (
+          <div className="concepts-manim-loop-track" aria-hidden="true">
+            <div
+              className="concepts-manim-loop-fill"
+              style={{ width: `${progressPct.toFixed(1)}%` }}
+            />
+          </div>
         )}
-
-        <div className="concepts-manim-scrubber-wrap">
-          <input
-            type="range"
-            min={0}
-            max={totalDuration}
-            step={0.01}
-            value={time}
-            onChange={(e) => {
-              setIsPlaying(false);
-              setTime(parseFloat(e.target.value));
-            }}
-            className="concepts-manim-scrubber"
-            aria-label="Animation timeline"
-          />
-          {steps.length > 1 && (
-            <div className="concepts-manim-markers" aria-hidden="true">
-              {steps.map((s, i) => (
-                <span
-                  key={`${s.label}-${i}`}
-                  className="concepts-manim-marker"
-                  style={{ left: `${(s.time / totalDuration) * 100}%` }}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-
-        <span className="concepts-manim-time">
-          {time.toFixed(1)}s / {totalDuration.toFixed(1)}s
-        </span>
-
-        <button
-          type="button"
-          className="concepts-manim-speed-btn"
-          onClick={() => setSpeedIndex((i) => (i + 1) % SPEEDS.length)}
-          title="Playback speed"
-        >
-          {SPEEDS[speedIndex]}×
-        </button>
       </div>
+
+      {controls && (
+        <div className="concepts-manim-controls">
+          <button
+            type="button"
+            className="concepts-manim-icon-btn"
+            onClick={handleTogglePlay}
+            aria-label={isPlaying ? "Pause animation" : "Play animation"}
+          >
+            {isPlaying ? <Pause size={16} /> : <Play size={16} />}
+          </button>
+
+          <button
+            type="button"
+            className="concepts-manim-icon-btn"
+            onClick={handleRestart}
+            aria-label="Restart animation"
+            title="Restart"
+          >
+            <RotateCcw size={15} />
+          </button>
+
+          {steps.length > 1 && (
+            <>
+              <button
+                type="button"
+                className="concepts-manim-icon-btn"
+                onClick={() => handleStep(-1)}
+                aria-label="Previous step"
+                title="Previous step"
+              >
+                <SkipBack size={15} />
+              </button>
+              <button
+                type="button"
+                className="concepts-manim-icon-btn"
+                onClick={() => handleStep(1)}
+                aria-label="Next step"
+                title="Next step"
+              >
+                <SkipForward size={15} />
+              </button>
+            </>
+          )}
+
+          <div className="concepts-manim-scrubber-wrap">
+            <input
+              type="range"
+              min={0}
+              max={totalDuration}
+              step={0.01}
+              value={time}
+              onChange={(e) => {
+                setIsPlaying(false);
+                const nextT = parseFloat(e.target.value);
+                playCursorRef.current = nextT;
+                setTime(nextT);
+              }}
+              className="concepts-manim-scrubber"
+              aria-label="Animation timeline"
+            />
+            {steps.length > 1 && (
+              <div className="concepts-manim-markers" aria-hidden="true">
+                {steps.map((s, i) => (
+                  <span
+                    key={`${s.label}-${i}`}
+                    className="concepts-manim-marker"
+                    style={{ left: `${(s.time / totalDuration) * 100}%` }}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+
+          <span className="concepts-manim-time">
+            {time.toFixed(1)}s / {totalDuration.toFixed(1)}s
+          </span>
+
+          <button
+            type="button"
+            className="concepts-manim-speed-btn"
+            onClick={() => setSpeedIndex((i) => (i + 1) % SPEEDS.length)}
+            title="Playback speed"
+          >
+            {SPEEDS[speedIndex]}×
+          </button>
+        </div>
+      )}
 
       {showParams && paramSpecs.length > 0 && (
         <div className="concepts-manim-params">
           {paramSpecs.map((spec) => {
-            const val = paramValues[spec.key] ?? spec.defaultValue;
+            const val = resolvedParams[spec.key] ?? spec.defaultValue;
             return (
               <label key={spec.key} className="concepts-manim-param">
                 <span className="concepts-manim-param-label">
@@ -355,7 +445,10 @@ export function ManimScene({
                   value={val}
                   onChange={(e) => {
                     const nextVal = parseFloat(e.target.value);
-                    setParamValues((prev) => ({ ...prev, [spec.key]: nextVal }));
+                    setInternalParamValues((prev) => ({
+                      ...prev,
+                      [spec.key]: nextVal,
+                    }));
                   }}
                 />
               </label>
