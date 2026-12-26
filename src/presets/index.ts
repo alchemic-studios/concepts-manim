@@ -2,6 +2,7 @@ import {
   ApplyMatrix,
   Create,
   FadeIn,
+  GrowFromCenter,
   Indicate,
   LaggedStart,
   MoveTo,
@@ -11,14 +12,18 @@ import {
 import {
   BLUE,
   DEG,
+  GOLD,
   GREEN,
   GREY_B,
+  GREY_C,
+  GREY_D,
   ORANGE,
   PURPLE,
   RED,
   TEAL,
   WHITE,
   YELLOW,
+  type Vec3,
 } from "../core/constants";
 import { Scene, ThreeDScene } from "../core/scene";
 import { Axes, Matrix, NumberPlane } from "../mobjects/coordinate";
@@ -28,7 +33,15 @@ import {
   KinematicChain,
   NeuralNetwork,
 } from "../mobjects/domains";
-import { Arrow, Circle, Dot, Square } from "../mobjects/geometry";
+import {
+  Arrow,
+  Circle,
+  Dot,
+  Line,
+  Rectangle,
+  RoundedRectangle,
+  Square,
+} from "../mobjects/geometry";
 import { MathTex, Text } from "../mobjects/text";
 import { Dot3D, Surface, ThreeDAxes } from "../mobjects/threeD";
 
@@ -215,22 +228,340 @@ export const gradientDescent3DPreset: ManimPresetDefinition = {
   },
 };
 
-export const selfAttentionPreset: ManimPresetDefinition = {
-  id: "self-attention",
-  title: "Scaled Dot-Product Self-Attention",
-  caption: "Adjust softmax temperature to see attention sharpen or spread across tokens.",
+/**
+ * Q, K, V Linear Projections preset for Attention Is All You Need explainers.
+ */
+export const qkvProjectionPreset: ManimPresetDefinition = {
+  id: "qkv-projection",
+  title: "Projecting One Embedding into Q, K, and V",
+  caption:
+    "A single token embedding x is multiplied by three learned weight matrices (W_Q, W_K, W_V) to play three distinct roles at once.",
   params: [
-    { key: "temp", label: "Temperature (τ)", min: 0.3, max: 2.5, step: 0.1, defaultValue: 1.0 },
+    {
+      key: "angle",
+      label: "Embedding Angle",
+      min: -60,
+      max: 120,
+      step: 10,
+      defaultValue: 35,
+      unit: "°",
+    },
   ],
   build: (p) => {
-    const temp = p.temp ?? 1.0;
-    const tokens = ["The", "robot", "grasped", "the", "cup"];
+    const theta = (p.angle ?? 35) * DEG;
+    const scene = new Scene();
+
+    // Left panel: Input embedding x
+    const inOrigin: Vec3 = [-4.6, -0.3, 0];
+    const inBox = new RoundedRectangle({
+      width: 2.8,
+      height: 3.1,
+      cornerRadius: 0.2,
+      strokeColor: GREY_C,
+      fillColor: GREY_D,
+      fillOpacity: 0.22,
+      strokeWidth: 1.5,
+    }).moveTo([-4.6, -0.1, 0]);
+    const inTitle = new Text('Token x ("cup")', {
+      position: [-4.6, 1.85, 0],
+      fontSize: 16,
+      color: BLUE,
+      fontWeight: 600,
+    });
+    const xVec: Vec3 = [1.05 * Math.cos(theta), 1.05 * Math.sin(theta), 0];
+    const xArrow = new Arrow(
+      inOrigin,
+      [inOrigin[0] + xVec[0], inOrigin[1] + xVec[1], 0],
+      { color: BLUE, strokeWidth: 4 },
+    );
+
+    // Three projected subspaces on the right
+    const roles = [
+      {
+        name: "Query  q = x W_Q",
+        subtitle: '"What am I looking for?"',
+        color: PURPLE,
+        center: [2.3, 2.1, 0] as Vec3,
+        mat: [
+          [0.9, -0.4],
+          [0.5, 0.8],
+        ],
+      },
+      {
+        name: "Key  k = x W_K",
+        subtitle: '"What label do I advertise?"',
+        color: TEAL,
+        center: [2.3, -0.1, 0] as Vec3,
+        mat: [
+          [0.7, 0.6],
+          [-0.6, 0.7],
+        ],
+      },
+      {
+        name: "Value  v = x W_V",
+        subtitle: '"What payload do I pass on?"',
+        color: GREEN,
+        center: [2.3, -2.3, 0] as Vec3,
+        mat: [
+          [1.0, 0.2],
+          [-0.2, 0.9],
+        ],
+      },
+    ];
+
+    scene.step("Input Token Embedding");
+    scene.play(
+      new FadeIn(inBox, { runTime: 0.6 }),
+      new FadeIn(inTitle, { runTime: 0.6 }),
+      new Create(xArrow, { runTime: 0.8 }),
+    );
+
+    scene.step("Linear Projections (W_Q, W_K, W_V)");
+    const connectors: Arrow[] = [];
+    const cards: RoundedRectangle[] = [];
+    const projArrows: Arrow[] = [];
+    const labels: Text[] = [];
+
+    for (const r of roles) {
+      const card = new RoundedRectangle({
+        width: 5.8,
+        height: 1.7,
+        cornerRadius: 0.18,
+        strokeColor: r.color,
+        fillColor: r.color,
+        fillOpacity: 0.12,
+        strokeWidth: 1.8,
+      }).moveTo(r.center);
+
+      const conn = new Arrow(
+        [-3.1, -0.1, 0],
+        [r.center[0] - 2.95, r.center[1], 0],
+        { color: r.color, strokeWidth: 2, tipLength: 0.2, tipWidth: 0.12 },
+      );
+
+      const vecOrigin: Vec3 = [r.center[0] + 1.65, r.center[1] - 0.15, 0];
+      const px = (r.mat[0][0] * xVec[0] + r.mat[0][1] * xVec[1]) * 0.62;
+      const py = (r.mat[1][0] * xVec[0] + r.mat[1][1] * xVec[1]) * 0.62;
+      const pArrow = new Arrow(
+        vecOrigin,
+        [vecOrigin[0] + px, vecOrigin[1] + py, 0],
+        { color: r.color, strokeWidth: 3.6, tipLength: 0.2, tipWidth: 0.13 },
+      );
+
+      const title = new Text(r.name, {
+        position: [r.center[0] - 2.6, r.center[1] + 0.26, 0],
+        fontSize: 15,
+        color: r.color,
+        fontWeight: 600,
+        textAnchor: "start",
+      });
+      const sub = new Text(r.subtitle, {
+        position: [r.center[0] - 2.6, r.center[1] - 0.28, 0],
+        fontSize: 13,
+        color: GREY_B,
+        textAnchor: "start",
+      });
+
+      cards.push(card);
+      connectors.push(conn);
+      projArrows.push(pArrow);
+      labels.push(title, sub);
+    }
+
+    scene.play(
+      new LaggedStart(
+        connectors.map((c) => new Create(c, { runTime: 0.6 })),
+        { lagRatio: 0.15 },
+      ),
+      new LaggedStart(
+        cards.map((c) => new FadeIn(c, { runTime: 0.6 })),
+        { lagRatio: 0.15 },
+      ),
+    );
+    scene.play(
+      new LaggedStart(
+        [
+          ...labels.map((l) => new FadeIn(l, { runTime: 0.5 })),
+          ...projArrows.map((a) => new Create(a, { runTime: 0.7 })),
+        ],
+        { lagRatio: 0.06 },
+      ),
+    );
+    scene.wait(0.7);
+    return scene;
+  },
+};
+
+/**
+ * Scaled Dot-Product & Why √d_k Matters preset.
+ */
+export const scaledDotProductPreset: ManimPresetDefinition = {
+  id: "scaled-dot-product",
+  title: "Why Divide by √d_k? Softmax Saturation",
+  caption:
+    "As head dimension d_k grows, raw dot products grow in variance. Toggle scaling off (0) at high d_k to see softmax collapse onto a single spike where gradients vanish.",
+  params: [
+    { key: "dk", label: "Head Dim (d_k)", min: 4, max: 512, step: 12, defaultValue: 64 },
+    { key: "scaled", label: "1/√d_k Scaling (0=Off, 1=On)", min: 0, max: 1, step: 1, defaultValue: 1 },
+  ],
+  build: (p) => {
+    const dk = Math.max(1, p.dk ?? 64);
+    const useScale = (p.scaled ?? 1) >= 0.5;
+    const scene = new Scene();
+
+    // Normalized cosine similarities scaled by √d_k (variance of dot product of unit-variance components is d_k)
+    const cosines = [0.82, 0.55, 0.18, -0.25];
+    const keyLabels = ['k₁ ("cup")', 'k₂ ("robot")', 'k₃ ("heavy")', 'k₄ ("The")'];
+    const rawDots = cosines.map((c) => c * Math.sqrt(dk));
+    const scaleFactor = useScale ? 1 / Math.sqrt(dk) : 1;
+    const logits = rawDots.map((d) => d * scaleFactor);
+    const maxL = Math.max(...logits);
+    const exps = logits.map((l) => Math.exp(l - maxL));
+    const sumExp = exps.reduce((a, b) => a + b, 0);
+    const probs = exps.map((e) => e / sumExp);
+
+    const eqTex = new MathTex(
+      useScale
+        ? `\\text{score}_j = \\frac{q \\cdot k_j}{\\sqrt{${dk}}} \\;\\longrightarrow\\; \\text{softmax}`
+        : `\\text{score}_j = q \\cdot k_j \\;(\\text{unscaled, } d_k=${dk}) \\;\\longrightarrow\\; \\text{softmax}`,
+      {
+        position: [0, 3.1, 0],
+        scale: 0.8,
+        color: useScale ? TEAL : ORANGE,
+      },
+    );
+
+    // Left: Query vs Key vector fan
+    const origin: Vec3 = [-4.0, -0.6, 0];
+    const circle = new Circle({
+      center: origin,
+      radius: 1.8,
+      strokeColor: GREY_D,
+      strokeWidth: 1.5,
+    });
+    const qAngle = 40 * DEG;
+    const qArrow = new Arrow(
+      origin,
+      [origin[0] + 1.8 * Math.cos(qAngle), origin[1] + 1.8 * Math.sin(qAngle), 0],
+      { color: YELLOW, strokeWidth: 4 },
+    );
+    const qLabel = new Text('Query q ("it")', {
+      position: [origin[0] + 1.5, origin[1] + 1.65, 0],
+      fontSize: 14,
+      color: YELLOW,
+      fontWeight: 600,
+    });
+
+    const kAngles = [32 * DEG, 72 * DEG, 110 * DEG, 165 * DEG];
+    const kColors = [TEAL, BLUE, PURPLE, GREY_B];
+    const kArrows = kAngles.map(
+      (ang, idx) =>
+        new Arrow(
+          origin,
+          [origin[0] + 1.55 * Math.cos(ang), origin[1] + 1.55 * Math.sin(ang), 0],
+          { color: kColors[idx], strokeWidth: 2.6, tipLength: 0.2, tipWidth: 0.12 },
+        ),
+    );
+
+    // Right: Softmax probability bar chart
+    const chartLeft = 0.2;
+    const barMaxW = 4.6;
+    const bars: Rectangle[] = [];
+    const barTexts: Text[] = [];
+
+    for (let i = 0; i < probs.length; i++) {
+      const y = 1.35 - i * 1.05;
+      const prob = probs[i];
+      const w = Math.max(0.06, prob * barMaxW);
+      const bar = new Rectangle({
+        width: w,
+        height: 0.52,
+        fillColor: kColors[i],
+        fillOpacity: 0.82,
+        strokeColor: kColors[i],
+        strokeWidth: 1.5,
+      }).moveTo([chartLeft + 1.3 + w / 2, y, 0]);
+
+      const lbl = new Text(keyLabels[i], {
+        position: [chartLeft + 1.1, y, 0],
+        fontSize: 14,
+        color: WHITE,
+        textAnchor: "end",
+      });
+
+      const pct = new Text(
+        `${(prob * 100).toFixed(1)}%  (logit ${logits[i].toFixed(2)})`,
+        {
+          position: [chartLeft + 1.45 + w, y, 0],
+          fontSize: 13,
+          color: prob > 0.92 && !useScale ? ORANGE : GREY_B,
+          textAnchor: "start",
+        },
+      );
+
+      bars.push(bar);
+      barTexts.push(lbl, pct);
+    }
+
+    const baseLine = new Line(
+      [chartLeft + 1.3, -2.3, 0],
+      [chartLeft + 1.3, 1.9, 0],
+      { color: GREY_C, strokeWidth: 1.5 },
+    );
+
+    scene.step("Query & Candidate Keys");
+    scene.play(
+      new FadeIn(eqTex, { runTime: 0.6 }),
+      new Create(circle, { runTime: 0.6 }),
+      new Create(qArrow, { runTime: 0.7 }),
+      new FadeIn(qLabel, { runTime: 0.5 }),
+    );
+    scene.play(
+      new LaggedStart(
+        kArrows.map((a) => new Create(a, { runTime: 0.5 })),
+        { lagRatio: 0.12 },
+      ),
+    );
+
+    scene.step("Softmax Attention Weights");
+    scene.play(
+      new Create(baseLine, { runTime: 0.4 }),
+      new LaggedStart(
+        bars.map((b) => new GrowFromCenter(b, { runTime: 0.6 })),
+        { lagRatio: 0.12 },
+      ),
+      new FadeIn(barTexts[0], { runTime: 0.5 }),
+    );
+    scene.play(
+      new LaggedStart(
+        barTexts.slice(1).map((t) => new FadeIn(t, { runTime: 0.35 })),
+        { lagRatio: 0.06 },
+      ),
+    );
+    scene.wait(0.7);
+    return scene;
+  },
+};
+
+export const selfAttentionPreset: ManimPresetDefinition = {
+  id: "self-attention",
+  title: "Token-by-Token Self-Attention Matrix",
+  caption:
+    "Pick a Query row and adjust softmax temperature τ to inspect which Keys each word attends to.",
+  params: [
+    { key: "queryRow", label: "Active Query Row", min: 0, max: 4, step: 1, defaultValue: 4 },
+    { key: "temp", label: "Temperature (τ)", min: 0.3, max: 2.5, step: 0.1, defaultValue: 0.8 },
+  ],
+  build: (p) => {
+    const queryRow = Math.max(0, Math.min(4, Math.round(p.queryRow ?? 4)));
+    const temp = p.temp ?? 0.8;
+    const tokens = ["robot", "grasped", "the", "cup", "it"];
     const rawLogits = [
-      [1.8, 0.4, 0.2, 0.6, 0.1],
-      [0.3, 2.0, 1.4, 0.1, 0.9],
-      [0.1, 1.7, 1.9, 0.2, 1.8],
-      [0.7, 0.2, 0.3, 1.6, 1.1],
-      [0.1, 1.2, 1.9, 0.5, 2.1],
+      [2.0, 1.3, 0.2, 0.8, 0.3],
+      [1.6, 1.9, 0.3, 1.7, 0.4],
+      [0.2, 0.3, 1.4, 1.5, 0.2],
+      [0.7, 1.4, 0.8, 2.1, 0.6],
+      [1.1, 0.8, 0.2, 2.4, 1.3], // "it" attends strongly to "cup" (and somewhat to "robot")!
     ];
     const weights = rawLogits.map((row) => {
       const exps = row.map((v) => Math.exp(v / temp));
@@ -245,14 +576,127 @@ export const selfAttentionPreset: ManimPresetDefinition = {
     );
     const heatmap = new AttentionHeatmap(tokens, weights, {
       cellSize: 0.82,
-      highlightRow: 2,
+      highlightRow: queryRow,
     }).shift([0.4, -0.45, 0]);
+
+    // Find argmax column in selected queryRow
+    let bestCol = 0;
+    for (let c = 1; c < weights[queryRow].length; c++) {
+      if (weights[queryRow][c] > weights[queryRow][bestCol]) bestCol = c;
+    }
 
     scene.step("Attention Equation");
     scene.play(new FadeIn(formula, { runTime: 0.8 }));
     scene.step("Token-to-Token Weights");
-    scene.play(new FadeIn(heatmap, { runTime: 1.1 }));
-    scene.play(new Indicate(heatmap.cells[2][4], { color: YELLOW, runTime: 0.9 }));
+    scene.play(new FadeIn(heatmap, { runTime: 1.0 }));
+    scene.step(`Focus: "${tokens[queryRow]}" → "${tokens[bestCol]}"`);
+    scene.play(
+      new Indicate(heatmap.cells[queryRow][bestCol], {
+        color: YELLOW,
+        runTime: 0.9,
+      }),
+    );
+    scene.wait(0.6);
+    return scene;
+  },
+};
+
+/**
+ * Multi-Head Attention parallel subspaces -> Concat -> W_O preset.
+ */
+export const multiHeadAttentionPreset: ManimPresetDefinition = {
+  id: "multi-head-attention",
+  title: "Multi-Head Attention: Parallel Subspaces",
+  caption:
+    "Instead of one big attention pass, h heads attend to different linguistic patterns in parallel (d_k = d_model / h), then concatenate and mix through W_O.",
+  build: () => {
+    const scene = new Scene();
+    const graph = new AgentFlowGraph(
+      [
+        {
+          id: "in",
+          label: "Sequence X (d_model)",
+          position: [-5.1, 0, 0],
+          color: BLUE,
+          width: 2.5,
+          height: 0.95,
+        },
+        {
+          id: "h1",
+          label: "Head 1: Syntax",
+          position: [-1.1, 1.9, 0],
+          color: PURPLE,
+          width: 2.6,
+          height: 0.85,
+        },
+        {
+          id: "h2",
+          label: "Head 2: Coreference",
+          position: [-1.1, 0, 0],
+          color: TEAL,
+          width: 2.6,
+          height: 0.85,
+        },
+        {
+          id: "h3",
+          label: "Head 3: Local Context",
+          position: [-1.1, -1.9, 0],
+          color: GOLD,
+          width: 2.6,
+          height: 0.85,
+        },
+        {
+          id: "concat",
+          label: "Concat [h₁ ; h₂ ; h₃]",
+          position: [2.5, 0, 0],
+          color: ORANGE,
+          width: 2.5,
+          height: 0.95,
+        },
+        {
+          id: "out",
+          label: "Linear W_O",
+          position: [5.4, 0, 0],
+          color: GREEN,
+          width: 1.9,
+          height: 0.95,
+        },
+      ],
+      [
+        { from: "in", to: "h1", color: PURPLE },
+        { from: "in", to: "h2", color: TEAL },
+        { from: "in", to: "h3", color: GOLD },
+        { from: "h1", to: "concat", color: PURPLE },
+        { from: "h2", to: "concat", color: TEAL },
+        { from: "h3", to: "concat", color: GOLD },
+        { from: "concat", to: "out", color: GREEN },
+      ],
+    );
+
+    const eq = new MathTex(
+      `\\text{MultiHead}(Q,K,V) = \\text{Concat}(\\text{head}_1,\\dots,\\text{head}_h)W^O`,
+      { position: [0, 3.15, 0], scale: 0.78, color: WHITE },
+    );
+
+    scene.step("Split into h Heads");
+    scene.play(new FadeIn(eq, { runTime: 0.7 }), new FadeIn(graph, { runTime: 1.0 }));
+    scene.step("Parallel Subspace Routing");
+    scene.play(
+      new LaggedStart(
+        graph.edgePaths.map(
+          (edge) =>
+            new ShowPassingFlash(edge.copy().setStroke(YELLOW, 5), {
+              runTime: 0.85,
+            }),
+        ),
+        { lagRatio: 0.15 },
+      ),
+    );
+    const outNode = graph.nodeMap.get("out");
+    if (outNode) {
+      scene.step("Concatenate & Project (W_O)");
+      scene.play(new Indicate(outNode, { color: GREEN, runTime: 0.8 }));
+    }
     scene.wait(0.6);
     return scene;
   },
@@ -385,7 +829,10 @@ export const MANIM_PRESETS: Record<string, ManimPresetDefinition> = {
   [linearTransformationPreset.id]: linearTransformationPreset,
   [fourierWavePreset.id]: fourierWavePreset,
   [gradientDescent3DPreset.id]: gradientDescent3DPreset,
+  [qkvProjectionPreset.id]: qkvProjectionPreset,
+  [scaledDotProductPreset.id]: scaledDotProductPreset,
   [selfAttentionPreset.id]: selfAttentionPreset,
+  [multiHeadAttentionPreset.id]: multiHeadAttentionPreset,
   [planarKinematicsPreset.id]: planarKinematicsPreset,
   [agentLoopPreset.id]: agentLoopPreset,
   [neuralNetForwardPreset.id]: neuralNetForwardPreset,

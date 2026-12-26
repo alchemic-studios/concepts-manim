@@ -1,6 +1,8 @@
 export { ManimScene, type ManimSceneProps } from "./ManimScene";
+export { MathBlock, InlineMath } from "./MathEquation";
 
 import { ManimScene } from "./ManimScene";
+import { InlineMath, MathBlock } from "./MathEquation";
 
 /**
  * Ready-to-spread MDX component map for any Concepts site (`mdx-components.tsx`).
@@ -9,4 +11,6 @@ import { ManimScene } from "./ManimScene";
  */
 export const manimMdxComponents = {
   ManimScene,
+  MathBlock,
+  InlineMath,
 };
