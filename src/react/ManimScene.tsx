@@ -71,7 +71,15 @@ export function ManimScene({
 
   const [isPlaying, setIsPlaying] = useState(autoPlay);
   const [speedIndex, setSpeedIndex] = useState(1); // 1x
-  const [time, setTime] = useState(0);
+
+  const builtScene = useMemo(() => {
+    if (setup) return setup(paramValues);
+    if (preset) return preset.build(paramValues);
+    return new Scene();
+  }, [setup, preset, paramValues]);
+
+  const totalDuration = builtScene.getTotalDuration();
+  const [time, setTime] = useState(() => (autoPlay ? 0 : totalDuration));
   const [showParams, setShowParams] = useState(paramSpecs.length > 0);
 
   // Interactive 3D camera orbit override
@@ -87,14 +95,6 @@ export function ManimScene({
     phi0: number;
     theta0: number;
   } | null>(null);
-
-  const builtScene = useMemo(() => {
-    if (setup) return setup(paramValues);
-    if (preset) return preset.build(paramValues);
-    return new Scene();
-  }, [setup, preset, paramValues]);
-
-  const totalDuration = builtScene.getTotalDuration();
   const steps = useMemo(() => builtScene.getSteps(), [builtScene]);
   const is3D = builtScene.camera.is3D || Boolean(preset?.is3D);
 

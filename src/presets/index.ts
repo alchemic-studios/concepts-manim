@@ -464,8 +464,8 @@ export const scaledDotProductPreset: ManimPresetDefinition = {
     );
 
     // Right: Softmax probability bar chart
-    const chartLeft = 0.2;
-    const barMaxW = 4.6;
+    const chartLeft = -0.35;
+    const barMaxW = 3.1;
     const bars: Rectangle[] = [];
     const barTexts: Text[] = [];
 
