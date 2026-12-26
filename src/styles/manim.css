@@ -1,3 +1,5 @@
+@import "katex/dist/katex.min.css";
+
 /*
  * @concepts-run/manim — Interactive Manim Scene Player Styles
  * Harmonizes with @concepts-run/kit design tokens (light/dark adaptive)

@@ -23,10 +23,9 @@ Add to `package.json`:
 }
 ```
 
-Import the stylesheet (plus KaTeX CSS) in `app/layout.tsx` or `globals.css`:
+Import the stylesheet (which bundles KaTeX CSS) in `app/layout.tsx` or `globals.css`:
 
 ```css
-@import "katex/dist/katex.min.css";
 @import "@concepts-run/manim/styles.css";
 ```
 
